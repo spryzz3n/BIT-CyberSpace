@@ -1,2 +1,4 @@
 # Any one of these people can approve changes
 * @spryzz3n @G6kco
+# Only repository owner can approve changes to CODEOWNERS
+/.github/CODEOWNERS @spryzz3n
