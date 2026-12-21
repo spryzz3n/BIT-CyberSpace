@@ -11,6 +11,26 @@ AGENTS.md
 .env.*
 !.env.example
 
+# Private keys and certificate material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local databases, dumps and backup archives
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+*.sql.bz2
+*.sql.zip
+*.sql.7z
+*.bak
+backups/
+
 # Logs and temporary files
 *.log
 *.tmp
