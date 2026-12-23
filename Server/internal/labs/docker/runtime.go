@@ -25,6 +25,28 @@ const (
 	labelInstance = "cyberspace.lab_instance_id"
 )
 
+// Limits on every lab container. Students attack these containers, and they
+// share the host with the API and MySQL, so none may exhaust it.
+const (
+	maxMemoryBytes int64 = 1 << 30       // 1 GiB, enough for a MySQL-backed lab
+	maxNanoCPUs    int64 = 1_000_000_000 // one CPU
+	maxProcesses   int64 = 512           // stops fork bombs
+)
+
+// hostConfig applies the limits to a new container.
+func hostConfig() *container.HostConfig {
+	processes := maxProcesses
+	return &container.HostConfig{
+		Resources: container.Resources{
+			Memory: maxMemoryBytes,
+			// Equal to Memory, so a lab gets no swap on top of it.
+			MemorySwap: maxMemoryBytes,
+			NanoCPUs:   maxNanoCPUs,
+			PidsLimit:  &processes,
+		},
+	}
+}
+
 type Runtime struct {
 	cli *client.Client
 }
@@ -58,7 +80,7 @@ func (r *Runtime) Start(ctx context.Context, c labs.Container) (string, error) {
 				labelInstance: strconv.FormatUint(c.InstanceID, 10),
 			},
 		},
-		nil,
+		hostConfig(),
 		&network.NetworkingConfig{
 			EndpointsConfig: map[string]*network.EndpointSettings{
 				c.Network: {IPAMConfig: &network.EndpointIPAMConfig{IPv4Address: c.IP.String()}},
