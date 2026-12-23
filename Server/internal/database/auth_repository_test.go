@@ -457,7 +457,7 @@ func TestDeleteExpiredFlowsKeepsRecentAndActiveFlows(t *testing.T) {
 
 	flows := []auth.LoginFlow{
 		newFlow("old", "browser", -2*time.Hour),
-		newFlow("recent", "browser", -10*time.Hour),
+		newFlow("recent", "browser", -10*time.Minute),
 		newFlow("active", "browser", 5*time.Hour),
 	}
 	for _, flow := range flows {
