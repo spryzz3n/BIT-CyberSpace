@@ -183,8 +183,11 @@ func run() error {
 	// must run on the Docker host. Production refuses to start without
 	// Docker; development continues without labs, since most work there
 	// needs no containers.
+	//
+	// A removed lab's output is kept in the lab log directory for a while.
+	labLogs := labs.NewLogStore(cfg.LabLogDir, time.Duration(cfg.LabLogRetentionDays)*24*time.Hour, log)
 	dockerContext, cancelDocker := context.WithTimeout(context.Background(), 10*time.Second)
-	labRuntime, err := docker.New(dockerContext)
+	labRuntime, err := docker.New(dockerContext, labLogs, log)
 	cancelDocker()
 	switch {
 	case err != nil && cfg.AppEnv == "production":
@@ -199,11 +202,17 @@ func run() error {
 			defer close(labsDone)
 			labEngine.Run(jobsContext)
 		}()
+		labLogsDone := make(chan struct{})
+		go func() {
+			defer close(labLogsDone)
+			labLogs.Run(jobsContext, time.Hour)
+		}()
 		// Registered after the jobs' defer, so it runs first: the engine
 		// finishes its in-flight job before the shared context is waited on.
 		defer func() {
 			stopJobs()
 			<-labsDone
+			<-labLogsDone
 			_ = labRuntime.Close()
 			log.Info("lab engine stopped")
 		}()

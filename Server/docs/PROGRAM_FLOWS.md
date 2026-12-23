@@ -599,12 +599,14 @@ provision(job)
 │     W  UPDATE lab_instances SET status='provisioning', started_at
 │     W  UPDATE lab_instance_services SET state='creating'
 ├─ EXT runtime.Remove("cyberspace-lab-<id>")   docker/runtime.go
+│        saves the container's output to LAB_LOG_DIR (a failure is only logged), then
 │        ContainerRemove(force, volumes)  ← clears a leftover from a crashed run
 ├─ EXT runtime.Start(Container{Name, Image, Network:"macvlan", IP})   runtime.go
 │        ContainerCreate(image, labels {cyberspace.managed=true,
 │                         cyberspace.lab_instance_id=<id>},
 │                         network macvlan, static IPv4Address,
-│                         limits: 1 GiB memory and no swap, 1 CPU, 512 processes)
+│                         limits: 1 GiB memory and no swap, 1 CPU, 512 processes,
+│                         Docker log capped at 3 × 10 MB)
 │        ContainerStart(id)
 ├─ LabRepository.MarkRunning(containerID)   via transition()
 │    TX
@@ -660,7 +662,7 @@ TX
 
 ```
 stop(job)
-├─ EXT runtime.Remove("cyberspace-lab-<id>")   ContainerRemove(force)  (missing = OK)
+├─ EXT runtime.Remove("cyberspace-lab-<id>")   save output, then ContainerRemove(force)  (missing = OK)
 ├─ LabRepository.MarkStopped  via transition() (must be 'stopping')
 │     finishInstance('stopped','removed')
 │       W  UPDATE lab_instances SET status='stopped', stopped_at
@@ -690,6 +692,10 @@ Sweep
 ```
 
 Only containers labelled `cyberspace.managed=true` are ever touched, so nothing else on the Docker host is affected.
+
+### Saved lab logs: `labs.LogStore` (`internal/labs/logstore.go`)
+
+Every `runtime.Remove` first saves what the container printed to `LAB_LOG_DIR/lab-<instanceID>-<created>.log.gz`. It gets at most 15 s, and a failure never blocks the removal. `LogStore.Run` deletes files older than `LAB_LOG_RETENTION_DAYS` (30 by default) at startup and every hour.
 
 ### Tables touched by the lab engine
 

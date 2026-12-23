@@ -26,6 +26,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	if cfg.ServerPort != 8080 {
 		t.Errorf("ServerPort = %d, want %d", cfg.ServerPort, 8080)
 	}
+	if cfg.LabLogDir != "storage/lab-logs" || cfg.LabLogRetentionDays != 30 {
+		t.Errorf("lab logs = %q for %d days, want storage/lab-logs for 30", cfg.LabLogDir, cfg.LabLogRetentionDays)
+	}
 }
 
 func TestLoadUsesEnvironmentOverrides(t *testing.T) {
@@ -33,6 +36,8 @@ func TestLoadUsesEnvironmentOverrides(t *testing.T) {
 	t.Setenv("APP_ENV", " PRODUCTION ")
 	t.Setenv("SERVER_HOST", "127.0.0.1")
 	t.Setenv("SERVER_PORT", "9090")
+	t.Setenv("LAB_LOG_DIR", "/var/lab-logs")
+	t.Setenv("LAB_LOG_RETENTION_DAYS", "90")
 	t.Setenv(
 		"CORS_ORIGIN_ALLOWED",
 		"https://admin.example.com, https://student.example.com,https://admin.example.com",
@@ -51,6 +56,9 @@ func TestLoadUsesEnvironmentOverrides(t *testing.T) {
 	}
 	if cfg.ServerPort != 9090 {
 		t.Errorf("ServerPort = %d, want %d", cfg.ServerPort, 9090)
+	}
+	if cfg.LabLogDir != "/var/lab-logs" || cfg.LabLogRetentionDays != 90 {
+		t.Errorf("lab logs = %q for %d days, want /var/lab-logs for 90", cfg.LabLogDir, cfg.LabLogRetentionDays)
 	}
 
 	wantOrigins := []string{
@@ -130,6 +138,18 @@ func TestLoadRejectsInvalidConfiguration(t *testing.T) {
 			value: "/app",
 			want:  "The Frontend URL must be an absolute URL",
 		},
+		{
+			name:  "zero lab log retention",
+			key:   "LAB_LOG_RETENTION_DAYS",
+			value: "0",
+			want:  "LAB_LOG_RETENTION_DAYS must be a number between 1 and 3650",
+		},
+		{
+			name:  "non-numeric lab log retention",
+			key:   "LAB_LOG_RETENTION_DAYS",
+			value: "month",
+			want:  "LAB_LOG_RETENTION_DAYS must be a number between 1 and 3650",
+		},
 	}
 
 	for _, test := range tests {
@@ -158,20 +178,22 @@ func setBaseEnvironment(t *testing.T) {
 	t.Helper()
 
 	values := map[string]string{
-		"APP_ENV":               "development",
-		"SERVER_HOST":           "0.0.0.0",
-		"SERVER_PORT":           "8080",
-		"DATABASE_URL":          "user:password@tcp(localhost:3306)/cyberspace",
-		"CORS_ORIGIN_ALLOWED":   "",
-		"FRONTEND_URL":          "https://app.example.test",
-		"SESSION_SECRET":        "test-session-secret",
-		"GOOGLE_CLIENT_ID":      "test-client-id.apps.googleusercontent.com",
-		"GOOGLE_SECRET":         "test-client-secret",
-		"GOOGLE_CALL_BACK":      "https://api.example.test/api/v1/auth/google/callback",
-		"GOOGLE_ALLOWED_DOMAIN": "example.test",
-		"DOCKER_HOST":           "",
-		"ANSWER_HMAC_KEY":       strings.Repeat("k", 32),
-		"PCAP_DIR":              "",
+		"APP_ENV":                "development",
+		"SERVER_HOST":            "0.0.0.0",
+		"SERVER_PORT":            "8080",
+		"DATABASE_URL":           "user:password@tcp(localhost:3306)/cyberspace",
+		"CORS_ORIGIN_ALLOWED":    "",
+		"FRONTEND_URL":           "https://app.example.test",
+		"SESSION_SECRET":         "test-session-secret",
+		"GOOGLE_CLIENT_ID":       "test-client-id.apps.googleusercontent.com",
+		"GOOGLE_SECRET":          "test-client-secret",
+		"GOOGLE_CALL_BACK":       "https://api.example.test/api/v1/auth/google/callback",
+		"GOOGLE_ALLOWED_DOMAIN":  "example.test",
+		"DOCKER_HOST":            "",
+		"ANSWER_HMAC_KEY":        strings.Repeat("k", 32),
+		"PCAP_DIR":               "",
+		"LAB_LOG_DIR":            "",
+		"LAB_LOG_RETENTION_DAYS": "",
 	}
 
 	for key, value := range values {
