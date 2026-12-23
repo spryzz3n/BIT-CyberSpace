@@ -1,5 +1,7 @@
 # Backend Contract Draft
 
+> **Historical.** This draft was written before the API was built, and the API differs from it. For the real routes, see `ROUTES.md` and `../../Server/docs/PROGRAM_FLOWS.md`. Only the learning-materials section describes work still to be done.
+
 Status: **frontend-driven discussion draft** — no backend support is claimed.
 
 Last reviewed: 2026-09-10

@@ -22,7 +22,7 @@
 - **Reason:** Backend replacement should not require rewriting page components, and deterministic seed data keeps tests repeatable.
 - **Alternatives considered:** Importing mock arrays directly; a global state library; browser-storage persistence for all records.
 - **Consequences:** Mutations are session-local and filters are currently client-side. An API implementation can replace the repository later.
-- **Status:** Final architectural direction; interface details may evolve with the backend contract.
+- **Status:** Superseded, except for learning materials. Other pages call the API through `src/services/`.
 
 ## 2026-09-10 — Local storage only for the demo session
 
@@ -30,7 +30,7 @@
 - **Reason:** Refresh should not sign the reviewer out, while domain persistence could falsely imply a real backend.
 - **Alternatives considered:** Persist all mock state; persist nothing.
 - **Consequences:** Lesson and administration changes reset on full refresh; the role survives.
-- **Status:** Final for this phase.
+- **Status:** Superseded. The session is an HTTP-only cookie set by the API.
 
 ## 2026-09-10 — Responsive tables become record cards below wide breakpoints
 
@@ -38,7 +38,7 @@
 - **Reason:** A wide operational table is not usable at 375–768px, and hiding secondary columns would remove important state.
 - **Alternatives considered:** Horizontal scrolling with sticky columns; aggressively hidden columns.
 - **Consequences:** Both representations exist in the DOM and share action logic. Tests select the intended wide-table row explicitly.
-- **Status:** Final for this phase; real data density may tune the breakpoints.
+- **Status:** Superseded. Administrator tables scroll horizontally on narrow screens.
 
 ## 2026-09-10 — Six-section assessment editor
 
@@ -46,7 +46,7 @@
 - **Reason:** The definition is too complex for a single long form, and the sections map to distinct administrator decisions.
 - **Alternatives considered:** One scrolling form; a linear wizard that prevents revisiting sections; separate routes per section.
 - **Consequences:** Draft state remains local across section changes, validation aggregates at publish time, and the form remains manageable on laptops.
-- **Status:** Final for this phase.
+- **Status:** Superseded by the level builder (`/admin/levels`).
 
 ## 2026-09-10 — Frontend-only YAML checks and readable summary
 
@@ -54,7 +54,7 @@
 - **Reason:** Full schema, image policy, and provisioning validation belong to the backend; the frontend must never execute YAML.
 - **Alternatives considered:** Shipping a YAML parser and schema engine; treating any text as valid.
 - **Consequences:** Feedback explicitly says checks are basic, and publish readiness cannot guarantee a safe/provisionable lab.
-- **Status:** Final for the frontend phase; backend schema is open.
+- **Status:** Superseded. Administrators enter a Docker image name, which the server validates.
 
 ## 2026-09-10 — TypeScript version chosen for ecosystem compatibility
 
@@ -70,4 +70,4 @@
 - **Reason:** The blueprint must not claim infrastructure that does not exist.
 - **Alternatives considered:** Random progress updates; simulated polling; live-looking charts.
 - **Consequences:** The UI demonstrates operations and states without suggesting real observation.
-- **Status:** Final for this phase.
+- **Status:** Superseded. Monitoring polls the API for live data.

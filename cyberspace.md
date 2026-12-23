@@ -1,26 +1,46 @@
 # CyberSpace
 
-CyberSpace is a college platform for cybersecurity learning and practical assessment. It gives students a structured place to study security topics and take scheduled, approved exercises in controlled lab environments. College staff use it to manage student access, assessment content, approvals, and attempts.
+CyberSpace is a college platform for cybersecurity learning and practical assessment. Students study security topics and sit supervised, hands-on assessments against isolated lab containers. Staff manage accounts, build assessment levels, and run and monitor each sitting.
 
 ## Who uses it
 
-- **Students** browse learning materials, track lesson progress, view imported booking information, and work through assessments they are eligible and approved to take.
-- **Administrators** manage student accounts and eligibility, create and maintain assessments, review attempts, and control access to practical exercises.
+- **Students** browse learning materials and take level assessments: they wait in the test portal, analyse files, attack their own lab target, and submit answers.
+- **Administrators** import students, add other administrators, build and publish levels, take attendance, start tests, and end or revoke attempts.
 
-## How it works
+Accounts are created only by administrators (the first one is added directly in the database). Everyone signs in with a Google account on the college's Workspace domain.
 
-Learning materials prepare students for practical work. Assessment bookings come from an external source and are treated as read-only in CyberSpace. An administrator can review an eligible booking and approve access to an assessment attempt. The product is designed to record the attempt's progress and completion and, eventually, to connect it to an isolated lab environment.
+## How an assessment works
 
-CyberSpace is intended for authorized college training. Access checks, assessment state, grading, and lab operations must be enforced by the server. Student-facing APIs must not reveal expected answers or validation rules. Lab configuration describes intended environments; reviewing configuration must not execute it or provision infrastructure.
+1. The student opens the test portal. An administrator sees them online, takes attendance, and starts the test.
+2. The server deals random questions from the student's next level. Level 1 deals one Wireshark and one Nmap question; levels made in the level builder deal a set number of scenario questions.
+3. Each question that has a lab gets its own Docker container with its own address on the lab network.
+4. The server checks each answer as it is submitted and keeps the score and the deadline.
+5. The attempt ends when the student finishes, time runs out, or an administrator ends or revokes it. Its labs are then removed.
+6. Passing unlocks the next level. Otherwise the student waits 24 hours before retaking it.
+
+CyberSpace is for authorized college training only. The server enforces access, scoring and lab operations. Expected answers are stored only as keyed hashes and are never sent to a browser.
 
 ## Project state
 
-The React and TypeScript client is a responsive, interactive prototype. Its student and administrator workflows currently use deterministic mock data, and its login and route checks are demonstrations rather than security controls.
+| Area | State |
+| --- | --- |
+| Google sign-in, sessions, roles | Working |
+| Assessments, scoring, monitoring | Working |
+| Level builder and file uploads | Working |
+| Student import, administrator accounts | Working |
+| Docker labs | Working; needs Docker on the API's host |
+| Learning materials | Demo data in the browser. Progress is lost on refresh; the database tables exist, but there are no API routes yet |
 
-The Go server has its startup, configuration, MySQL, migration, and HTTP foundations. Its database schema includes users, authentication sessions, learning, assessments, attempts, labs, and audit records. Google sign-in and session handling are being developed: pieces of the identity flow, persistence, handlers, and middleware have been added, and the end-to-end server and frontend connection remains in progress.
+Bookings are arranged outside CyberSpace; it does not store or import them.
 
-The client uses Vite, React, TypeScript, and Tailwind CSS. The API is written in Go with Gin and MySQL. The frontend repository layer is intended to make it possible to replace mock data with API calls incrementally.
+## Repository
 
-## Development direction
+| Path | Contents |
+| --- | --- |
+| `Client/` | React and TypeScript web client: see [Client/README.md](Client/README.md) |
+| `Server/` | Go API (Gin, MySQL, Docker): see [Server/docs/PROGRAM_FLOWS.md](Server/docs/PROGRAM_FLOWS.md) |
+| `deploy/` | Production setup: see [deploy/README.md](deploy/README.md) |
 
-The next architectural milestone is to complete and verify authentication, connect the current-user endpoint, and prove the API pattern with a small read-only learning-material flow. Real lab orchestration should follow after the identity, authorization, persistence, and API patterns are established.
+## Next step
+
+Move learning materials and lesson progress from demo data to the API.
