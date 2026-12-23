@@ -6,14 +6,18 @@ package docker
 import (
 	"context"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
+	"go.uber.org/zap"
 
 	"github.com/G6kco/CyberSpace/internal/labs"
 )
@@ -33,6 +37,17 @@ const (
 	maxProcesses   int64 = 512           // stops fork bombs
 )
 
+// Docker's own copy of a container's output lives until the container is
+// removed. Capping it stops a noisy lab from filling the host's disk.
+const (
+	maxLogFileSize = "10m"
+	maxLogFiles    = "3"
+)
+
+// logSaveTimeout bounds saving one container's output, leaving most of the
+// engine's operation timeout for the removal itself.
+const logSaveTimeout = 15 * time.Second
+
 // hostConfig applies the limits to a new container.
 func hostConfig() *container.HostConfig {
 	processes := maxProcesses
@@ -44,16 +59,30 @@ func hostConfig() *container.HostConfig {
 			NanoCPUs:   maxNanoCPUs,
 			PidsLimit:  &processes,
 		},
+		LogConfig: container.LogConfig{
+			Type:   "json-file",
+			Config: map[string]string{"max-size": maxLogFileSize, "max-file": maxLogFiles},
+		},
 	}
 }
 
+// LogSaver keeps a container's output after the container is gone.
+type LogSaver interface {
+	Save(container string, created time.Time, write func(io.Writer) error) error
+}
+
 type Runtime struct {
-	cli *client.Client
+	cli    *client.Client
+	logs   LogSaver
+	logger *zap.Logger
+	// saveTimeout is logSaveTimeout except in tests.
+	saveTimeout time.Duration
 }
 
 // New connects to the Docker daemon named by DOCKER_HOST, or the platform
-// default socket when it is unset, and checks that it answers.
-func New(ctx context.Context) (*Runtime, error) {
+// default socket when it is unset, and checks that it answers. The output of
+// every container it removes goes to logs.
+func New(ctx context.Context, logs LogSaver, logger *zap.Logger) (*Runtime, error) {
 	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, fmt.Errorf("create docker client: %w", err)
@@ -62,7 +91,7 @@ func New(ctx context.Context) (*Runtime, error) {
 		_ = cli.Close()
 		return nil, fmt.Errorf("reach docker daemon: %w", err)
 	}
-	return &Runtime{cli: cli}, nil
+	return &Runtime{cli: cli, logs: logs, logger: logger, saveTimeout: logSaveTimeout}, nil
 }
 
 func (r *Runtime) Close() error {
@@ -99,9 +128,16 @@ func (r *Runtime) Start(ctx context.Context, c labs.Container) (string, error) {
 	return created.ID, nil
 }
 
-// Remove stops and deletes the container in one step. A container that does
-// not exist is skipped, so it is safe to call at any time, as often as needed.
+// Remove saves the container's output, then stops and deletes it in one step.
+// A container that does not exist is skipped, so it is safe to call at any
+// time, as often as needed.
 func (r *Runtime) Remove(ctx context.Context, name string) error {
+	// Losing a log is better than leaving a lab running and its address
+	// taken, so a failed save does not stop the removal.
+	if err := r.saveLogs(ctx, name); err != nil {
+		r.logger.Warn("Saving lab log failed", zap.String("container", name), zap.Error(err))
+	}
+
 	err := r.cli.ContainerRemove(ctx, name, container.RemoveOptions{
 		Force:         true,
 		RemoveVolumes: true, // images such as MySQL create anonymous volumes
@@ -110,6 +146,40 @@ func (r *Runtime) Remove(ctx context.Context, name string) error {
 		return fmt.Errorf("remove container %s: %w", name, err)
 	}
 	return nil
+}
+
+// saveLogs copies everything the container printed to the log store.
+func (r *Runtime) saveLogs(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, r.saveTimeout)
+	defer cancel()
+
+	info, err := r.cli.ContainerInspect(ctx, name)
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect container: %w", err)
+	}
+	created, err := time.Parse(time.RFC3339Nano, info.Created)
+	if err != nil {
+		return fmt.Errorf("read container creation time: %w", err)
+	}
+
+	output, err := r.cli.ContainerLogs(ctx, info.ID, container.LogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Timestamps: true,
+	})
+	if err != nil {
+		return fmt.Errorf("read container output: %w", err)
+	}
+	defer output.Close()
+
+	return r.logs.Save(name, created, func(w io.Writer) error {
+		// Labs run without a terminal, so Docker multiplexes the two streams.
+		_, err := stdcopy.StdCopy(w, w, output)
+		return err
+	})
 }
 
 // Managed returns every container carrying the platform label, running or

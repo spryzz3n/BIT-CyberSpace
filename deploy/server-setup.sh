@@ -21,7 +21,7 @@ rm -f /etc/nginx/sites-enabled/default
 echo "== user and directories"
 id cyberspace >/dev/null 2>&1 || useradd --system --home-dir /opt/cyberspace --shell /usr/sbin/nologin cyberspace
 install -d -m 755 /opt/cyberspace /opt/cyberspace/bin /var/www/letsencrypt
-install -d -m 750 -o cyberspace -g cyberspace /opt/cyberspace/storage /opt/cyberspace/storage/pcaps /opt/cyberspace/storage/files
+install -d -m 750 -o cyberspace -g cyberspace /opt/cyberspace/storage /opt/cyberspace/storage/pcaps /opt/cyberspace/storage/files /opt/cyberspace/storage/lab-logs
 install -m 755 "$REL"/bin/* /opt/cyberspace/bin/
 rm -rf /opt/cyberspace/web.new; cp -r "$REL/web" /opt/cyberspace/web.new; chmod -R a+rX /opt/cyberspace/web.new
 rm -rf /opt/cyberspace/web; mv /opt/cyberspace/web.new /opt/cyberspace/web
@@ -52,6 +52,7 @@ if [ ! -f /etc/cyberspace/api.env ]; then
     echo "ANSWER_HMAC_KEY=$(openssl rand -hex 32)"
     echo 'PCAP_DIR=/opt/cyberspace/storage/pcaps'
     echo 'FILES_DIR=/opt/cyberspace/storage/files'
+    echo 'LAB_LOG_DIR=/opt/cyberspace/storage/lab-logs'
     tr -d '\r' < /tmp/google.env
   } > /etc/cyberspace/api.env
   chown root:cyberspace /etc/cyberspace/api.env; chmod 640 /etc/cyberspace/api.env

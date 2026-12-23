@@ -33,6 +33,7 @@ Lab PC (192.168.20.x) ───────────── LAN ────�
 | `/opt/cyberspace/bin/` | `cyberspace-api`, `cyberspace-migrate`, `cyberspace-import-questions` |
 | `/opt/cyberspace/web/` | built client (`Client/dist`) |
 | `/opt/cyberspace/storage/{pcaps,files}` | captures and builder uploads (owned by `cyberspace`) |
+| `/opt/cyberspace/storage/lab-logs` | output of removed lab containers, kept for 30 days |
 | `/etc/cyberspace/api.env` | API environment (root:cyberspace, 640); generated on first install |
 | `/etc/nginx/sites-available/cyberspace`, `/etc/nginx/snippets/cyberspace-*.conf` | from `deploy/nginx/` |
 | `/etc/systemd/system/cyberspace-api.service` | from `deploy/systemd/` |
@@ -82,6 +83,33 @@ restarts both services.
    `cyberspace-import-questions -dump cyber.sql -admin <admin email>`; seed
    `docker_hosts`, `network_pools` (name `macvlan`) and `network_addresses`
    with lab IPs that DHCP never hands out.
+
+## Lab logs
+
+When a lab is removed, everything its container printed (stdout and stderr) is
+saved as `lab-<instance id>-<container creation time, UTC>.log.gz`. This does
+not include commands typed in a shell or network traffic. The logs may hold
+flags and student input, so only root and the `cyberspace` group can read them.
+
+Find a student's labs in MySQL, then read a log:
+
+```sql
+SELECT li.id AS instance, li.attempt_id, li.status, li.created_at
+FROM lab_instances li
+JOIN attempts t ON t.id = li.attempt_id
+JOIN assessment_access_grants g ON g.id = t.access_grant_id
+JOIN users u ON u.id = g.user_id
+WHERE u.email = 'student@example.edu'
+ORDER BY li.id DESC;
+```
+
+```bash
+sudo sh -c 'zcat /opt/cyberspace/storage/lab-logs/lab-<instance>-*.log.gz' | less
+```
+
+A lab that printed nothing has no file. If a log could not be saved, the API
+logs `Saving lab log failed` and removes the lab anyway. To keep logs for longer,
+set `LAB_LOG_RETENTION_DAYS` in `/etc/cyberspace/api.env` and restart the API.
 
 ## Checking it
 

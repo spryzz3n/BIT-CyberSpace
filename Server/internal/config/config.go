@@ -21,6 +21,10 @@ const (
 	// defaultFilesDir holds files uploaded in the level builder, relative to
 	// the directory the API is started from.
 	defaultFilesDir = "storage/files"
+	// defaultLabLogDir holds the output of removed lab containers, relative
+	// to the directory the API is started from.
+	defaultLabLogDir           = "storage/lab-logs"
+	defaultLabLogRetentionDays = 30
 	// minAnswerKeyLength matches evaluation.MinKeyLength.
 	minAnswerKeyLength = 32
 	// defaultCallBackURL = "http://localhost:8080/auth/google/callback"
@@ -46,6 +50,10 @@ type Config struct {
 	PcapDir string
 	// FilesDir holds the files administrators upload to built questions.
 	FilesDir string
+	// LabLogDir holds the output of removed lab containers.
+	LabLogDir string
+	// LabLogRetentionDays is how long that output is kept.
+	LabLogRetentionDays uint
 }
 
 // Load reads the optional .env file and the process environment, applies safe
@@ -80,6 +88,16 @@ func loadEnvironment() (*Config, error) {
 		serverPort = uint(parsedPort)
 	}
 
+	labLogDays := uint(defaultLabLogRetentionDays)
+	if raw := strings.TrimSpace(os.Getenv("LAB_LOG_RETENTION_DAYS")); raw != "" {
+		days, err := strconv.ParseUint(raw, 10, 16)
+		// More than ten years is a typing mistake.
+		if err != nil || days == 0 || days > 3650 {
+			return nil, fmt.Errorf("LAB_LOG_RETENTION_DAYS must be a number between 1 and 3650, got %q", raw)
+		}
+		labLogDays = uint(days)
+	}
+
 	return &Config{
 		AppEnv:         strings.TrimSpace(os.Getenv("APP_ENV")),
 		ServerHost:     strings.TrimSpace(os.Getenv("SERVER_HOST")),
@@ -98,6 +116,9 @@ func loadEnvironment() (*Config, error) {
 		AnswerKey: os.Getenv("ANSWER_HMAC_KEY"),
 		PcapDir:   strings.TrimSpace(os.Getenv("PCAP_DIR")),
 		FilesDir:  strings.TrimSpace(os.Getenv("FILES_DIR")),
+		LabLogDir: strings.TrimSpace(os.Getenv("LAB_LOG_DIR")),
+
+		LabLogRetentionDays: labLogDays,
 	}, nil
 }
 
@@ -116,6 +137,9 @@ func (cfg *Config) applyDefaults() {
 	}
 	if cfg.FilesDir == "" {
 		cfg.FilesDir = defaultFilesDir
+	}
+	if cfg.LabLogDir == "" {
+		cfg.LabLogDir = defaultLabLogDir
 	}
 
 	cfg.AppEnv = strings.ToLower(cfg.AppEnv)

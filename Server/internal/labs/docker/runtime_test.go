@@ -3,6 +3,8 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -10,6 +12,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/docker/docker/pkg/stdcopy"
+	"go.uber.org/zap"
 
 	"github.com/G6kco/CyberSpace/internal/labs"
 )
@@ -24,6 +30,31 @@ type fakeDaemon struct {
 	removed  []string
 	existing map[string]bool
 	listing  string
+	logsFail bool
+	logsHang bool
+	calls    []string // log reads and removals, in order
+}
+
+// fakeLogs records what the runtime saved.
+type fakeLogs struct {
+	saved   map[string]string
+	created time.Time
+	err     error
+}
+
+func (l *fakeLogs) Save(name string, created time.Time, write func(io.Writer) error) error {
+	if l.err != nil {
+		return l.err
+	}
+	var text strings.Builder
+	if err := write(&text); err != nil {
+		return err
+	}
+	if l.saved == nil {
+		l.saved = map[string]string{}
+	}
+	l.saved[name], l.created = text.String(), created
+	return nil
 }
 
 var apiVersion = regexp.MustCompile(`^/v[0-9.]+`)
@@ -60,6 +91,7 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.removed = append(d.removed, name)
+		d.calls = append(d.calls, "remove")
 		w.WriteHeader(http.StatusNoContent)
 
 	case r.Method == http.MethodGet && path == "/containers/json":
@@ -69,12 +101,37 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(d.listing))
 
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/json"):
+		name := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
+		if !d.existing[name] {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"No such container: ` + name + `"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"Id":"abc123","Created":"2026-12-23T10:15:00.5Z"}`))
+
+	case r.Method == http.MethodGet && path == "/containers/abc123/logs":
+		d.calls = append(d.calls, "logs")
+		if d.logsHang {
+			d.mu.Unlock()
+			<-r.Context().Done()
+			d.mu.Lock()
+			return
+		}
+		q := r.URL.Query()
+		if d.logsFail || q.Get("stdout") != "1" || q.Get("stderr") != "1" || q.Get("timestamps") != "1" || q.Get("follow") == "1" {
+			http.Error(w, `{"message":"cannot read logs"}`, http.StatusInternalServerError)
+			return
+		}
+		_, _ = stdcopy.NewStdWriter(w, stdcopy.Stdout).Write([]byte("listening\n"))
+		_, _ = stdcopy.NewStdWriter(w, stdcopy.Stderr).Write([]byte("warning\n"))
+
 	default:
 		http.Error(w, `{"message":"unexpected request"}`, http.StatusNotImplemented)
 	}
 }
 
-func newTestRuntime(t *testing.T, daemon *fakeDaemon) *Runtime {
+func newTestRuntime(t *testing.T, daemon *fakeDaemon, logs LogSaver) *Runtime {
 	t.Helper()
 	server := httptest.NewServer(daemon)
 	t.Cleanup(server.Close)
@@ -84,7 +141,7 @@ func newTestRuntime(t *testing.T, daemon *fakeDaemon) *Runtime {
 	t.Setenv("DOCKER_CERT_PATH", "")
 	t.Setenv("DOCKER_API_VERSION", "")
 
-	runtime, err := New(context.Background())
+	runtime, err := New(context.Background(), logs, zap.NewNop())
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -94,7 +151,7 @@ func newTestRuntime(t *testing.T, daemon *fakeDaemon) *Runtime {
 
 func TestStartCreatesContainerOnNetworkWithFixedIP(t *testing.T) {
 	daemon := &fakeDaemon{}
-	runtime := newTestRuntime(t, daemon)
+	runtime := newTestRuntime(t, daemon, &fakeLogs{})
 
 	id, err := runtime.Start(context.Background(), labs.Container{
 		Name:       "cyberspace-lab-7",
@@ -111,9 +168,15 @@ func TestStartCreatesContainerOnNetworkWithFixedIP(t *testing.T) {
 	}
 
 	var body struct {
-		Image            string
-		Labels           map[string]string
-		HostConfig       struct{ Memory, MemorySwap, NanoCpus, PidsLimit int64 }
+		Image      string
+		Labels     map[string]string
+		HostConfig struct {
+			Memory, MemorySwap, NanoCpus, PidsLimit int64
+			LogConfig                               struct {
+				Type   string
+				Config map[string]string
+			}
+		}
 		NetworkingConfig struct {
 			EndpointsConfig map[string]struct {
 				IPAMConfig struct{ IPv4Address string }
@@ -137,11 +200,15 @@ func TestStartCreatesContainerOnNetworkWithFixedIP(t *testing.T) {
 		h.NanoCpus != maxNanoCPUs || h.PidsLimit != maxProcesses {
 		t.Fatalf("HostConfig = %+v; want the lab resource limits", h)
 	}
+	if l := body.HostConfig.LogConfig; l.Type != "json-file" ||
+		l.Config["max-size"] != maxLogFileSize || l.Config["max-file"] != maxLogFiles {
+		t.Fatalf("LogConfig = %+v; want a capped json-file log", l)
+	}
 }
 
 func TestRemoveIgnoresMissingContainer(t *testing.T) {
 	daemon := &fakeDaemon{existing: map[string]bool{"cyberspace-lab-7": true}}
-	runtime := newTestRuntime(t, daemon)
+	runtime := newTestRuntime(t, daemon, &fakeLogs{})
 
 	if err := runtime.Remove(context.Background(), "cyberspace-lab-7"); err != nil {
 		t.Fatalf("Remove(existing) error = %v", err)
@@ -154,12 +221,57 @@ func TestRemoveIgnoresMissingContainer(t *testing.T) {
 	}
 }
 
+func TestRemoveSavesLogsFirst(t *testing.T) {
+	daemon := &fakeDaemon{existing: map[string]bool{"cyberspace-lab-7": true}}
+	logs := &fakeLogs{}
+	runtime := newTestRuntime(t, daemon, logs)
+
+	for _, name := range []string{"cyberspace-lab-7", "cyberspace-lab-8"} { // 8 does not exist
+		if err := runtime.Remove(context.Background(), name); err != nil {
+			t.Fatalf("Remove(%s) error = %v", name, err)
+		}
+	}
+	if len(logs.saved) != 1 || logs.saved["cyberspace-lab-7"] != "listening\nwarning\n" {
+		t.Fatalf("saved = %q; want both streams of lab 7 only", logs.saved)
+	}
+	if want := time.Date(2026, 12, 23, 10, 15, 0, 5e8, time.UTC); !logs.created.Equal(want) {
+		t.Fatalf("created = %v; want %v", logs.created, want)
+	}
+	if got := strings.Join(daemon.calls, ","); got != "logs,remove" {
+		t.Fatalf("calls = %s; want the log read before the removal", got)
+	}
+}
+
+func TestRemoveContinuesWhenLogsCannotBeSaved(t *testing.T) {
+	for name, test := range map[string]struct {
+		logsFail bool
+		logsHang bool
+		saveErr  error
+	}{
+		"daemon fails": {logsFail: true},
+		"daemon hangs": {logsHang: true},
+		"disk is full": {saveErr: errors.New("no space left on device")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			daemon := &fakeDaemon{existing: map[string]bool{"cyberspace-lab-7": true}, logsFail: test.logsFail, logsHang: test.logsHang}
+			runtime := newTestRuntime(t, daemon, &fakeLogs{err: test.saveErr})
+			runtime.saveTimeout = 200 * time.Millisecond
+			if err := runtime.Remove(context.Background(), "cyberspace-lab-7"); err != nil {
+				t.Fatalf("Remove() error = %v", err)
+			}
+			if len(daemon.removed) != 1 {
+				t.Fatalf("removed = %v; want the container removed anyway", daemon.removed)
+			}
+		})
+	}
+}
+
 func TestManagedListsLabelledContainers(t *testing.T) {
 	daemon := &fakeDaemon{listing: `[
 		{"Id":"a","Names":["/cyberspace-lab-7"],"Labels":{"cyberspace.managed":"true","cyberspace.lab_instance_id":"7"}},
 		{"Id":"b","Names":["/cyberspace-lab-x"],"Labels":{"cyberspace.managed":"true","cyberspace.lab_instance_id":"x"}}
 	]`}
-	runtime := newTestRuntime(t, daemon)
+	runtime := newTestRuntime(t, daemon, &fakeLogs{})
 
 	managed, err := runtime.Managed(context.Background())
 	if err != nil {

@@ -75,20 +75,22 @@ func setValidEnvironment(t *testing.T) {
 	t.Helper()
 
 	values := map[string]string{
-		"APP_ENV":               "development",
-		"SERVER_HOST":           "0.0.0.0",
-		"SERVER_PORT":           "8080",
-		"DATABASE_URL":          "user:password@tcp(localhost:3306)/cyberspace",
-		"CORS_ORIGIN_ALLOWED":   "",
-		"FRONTEND_URL":          "https://app.example.test",
-		"SESSION_SECRET":        "test-session-secret",
-		"GOOGLE_CLIENT_ID":      "test-client-id.apps.googleusercontent.com",
-		"GOOGLE_SECRET":         "test-client-secret",
-		"GOOGLE_CALL_BACK":      "https://api.example.test/api/v1/auth/google/callback",
-		"GOOGLE_ALLOWED_DOMAIN": "example.test",
-		"DOCKER_HOST":           "",
-		"ANSWER_HMAC_KEY":       strings.Repeat("k", 32),
-		"PCAP_DIR":              "",
+		"APP_ENV":                "development",
+		"SERVER_HOST":            "0.0.0.0",
+		"SERVER_PORT":            "8080",
+		"DATABASE_URL":           "user:password@tcp(localhost:3306)/cyberspace",
+		"CORS_ORIGIN_ALLOWED":    "",
+		"FRONTEND_URL":           "https://app.example.test",
+		"SESSION_SECRET":         "test-session-secret",
+		"GOOGLE_CLIENT_ID":       "test-client-id.apps.googleusercontent.com",
+		"GOOGLE_SECRET":          "test-client-secret",
+		"GOOGLE_CALL_BACK":       "https://api.example.test/api/v1/auth/google/callback",
+		"GOOGLE_ALLOWED_DOMAIN":  "example.test",
+		"DOCKER_HOST":            "",
+		"ANSWER_HMAC_KEY":        strings.Repeat("k", 32),
+		"PCAP_DIR":               "",
+		"LAB_LOG_DIR":            "",
+		"LAB_LOG_RETENTION_DAYS": "",
 	}
 
 	for key, value := range values {

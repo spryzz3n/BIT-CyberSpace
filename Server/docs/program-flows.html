@@ -516,10 +516,11 @@ LabRepository.MarkProvisioning   via transition()
     W UPDATE lab_instances SET status = 'provisioning'
     W UPDATE lab_instance_services SET state = 'creating'
 runtime.Remove("cyberspace-lab-<id>")   docker/runtime.go
+  EXT save the container's output to LAB_LOG_DIR (failure only logged)
   EXT ContainerRemove(force) — clears a leftover from a crashed run
 runtime.Start(name, image, network "macvlan", static IP)   runtime.go
   EXT ContainerCreate (labels cyberspace.managed=true, lab_instance_id)
-  # limits: 1 GiB memory and no swap, 1 CPU, 512 processes
+  # limits: 1 GiB memory and no swap, 1 CPU, 512 processes, Docker log capped at 3 × 10 MB
   EXT ContainerStart
 LabRepository.MarkRunning(containerID)   via transition()
   TX
@@ -556,6 +557,7 @@ TX
     W INSERT orchestration_jobs ('stop', key stop:<id>) ON DUPLICATE KEY → reset only if failed` },
     { title:'Step 5 · Remove the container', route:'Engine.stop', file:'engine.go', open:true, tree:`
 runtime.Remove("cyberspace-lab-<id>")
+  EXT save the container's output to LAB_LOG_DIR (failure only logged)
   EXT ContainerRemove(force, volumes) — missing container is fine
 LabRepository.MarkStopped   via transition() (must be stopping)
   finishInstance('stopped', 'removed')
