@@ -1,5 +1,7 @@
 # Frontend Progress
 
+> **Historical.** This records the original prototype as of 2026-09-10, before the API existed. For the current client, see `../README.md` and `FRONTEND_ARCHITECTURE.md`.
+
 Last updated: 2026-09-10
 
 ## Current implementation phase

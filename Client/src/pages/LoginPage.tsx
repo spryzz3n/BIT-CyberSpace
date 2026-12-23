@@ -44,8 +44,8 @@ export function LoginPage() {
             cybersecurity training.
           </p>
           <div className="mt-10 border-l-2 border-primary pl-4 text-sm leading-6 text-slate-400">
-            All assessment environments shown in this prototype are isolated
-            simulations. Use is limited to approved academic activities.
+            Assessments run on live targets in the college lab network. Attack
+            only the targets assigned to you, and only during your assessment.
           </div>
         </div>
         <p className="text-xs text-slate-500">Authorized college access only</p>

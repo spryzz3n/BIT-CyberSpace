@@ -1,6 +1,6 @@
 # CyberSpace — Program Flows
 
-This document traces every request from the browser to the database and Docker and back. It covers three flows:
+This document traces every request from the browser to the database and Docker and back. It covers three flows. The level builder (`internal/levels`) is not traced here.
 
 1. **Login**: Google sign-in, the session, and logout
 2. **Assessment**: the student and admin sides, from the portal to the final score
@@ -17,7 +17,7 @@ Notation used below:
 | `EXT` | Call to an external system (Google, Docker daemon) |
 | `FOR UPDATE` | Row lock: other transactions wait until this one commits |
 
-File paths are relative to `Server/`.
+File paths are relative to `Server/`. Functions are named without line numbers; search for the name.
 
 ---
 
@@ -46,9 +46,9 @@ MySQL            (+ Docker daemon, driven only by internal/labs/engine.go)
 | 1 | `config.Load()` | Reads env vars (DB URL, Google keys, answer key, pcap dir…) |
 | 2 | `logger.New()` | zap logger |
 | 3 | `database.NewMySQL()` | Opens the MySQL pool |
-| 4 | `app.New()` | Dependency container (`App{Config, DB, Logger, Auth, Assessments}`) |
+| 4 | `app.New()` | Dependency container (`App{Config, DB, Logger, Auth, Assessments, Levels, Users}`) |
 | 5 | `auth.NewGoogleLogin()` | **EXT** OIDC discovery against `accounts.google.com`. Startup fails if Google is unreachable |
-| 6 | `assessments.NewService(AssessmentRepository, LabRepository, …)` | Fails if the answer key is shorter than 32 bytes |
+| 6 | `assessments.NewService(AssessmentRepository, LabRepository, …)` | Fails if the answer key is shorter than 32 bytes. `levels.NewService` and `users.NewService` are built next |
 | 7 | `httpapi.NewRouter(app)` | Registers all routes and middleware |
 | 8 | goroutine `jobs.NewLoginFlowCleanup(...).Run()` | Every **1 h**: deletes expired login flows |
 | 9 | goroutine `assessmentService.RunExpiry(ctx, 5s)` | Every **5 s**: scores attempts whose time is up |
@@ -116,16 +116,16 @@ sequenceDiagram
 
 **1a. App load — "am I signed in?"**
 `Client/src/features/auth/AuthContext.tsx` → `getCurrentUser()` → `GET /api/v1/me`
-→ `requireSession()` (`internal/httpapi/auth.go:110`). If there is no cookie, it returns 401 and the client shows the login page.
+→ `requireSession()` (`internal/httpapi/auth.go`). If there is no cookie, it returns 401 and the client shows the login page.
 
 **1b. Start login — `GET /api/v1/auth/google`**
 
 ```
-authHandler.start                         httpapi/auth.go:27
-└─ GoogleLogin.Start                      auth/google.go:76
+authHandler.start                         httpapi/auth.go
+└─ GoogleLogin.Start                      auth/google.go
    ├─ randomToken() ×3  → state, browserSecret, nonce   (32 random bytes each)
    ├─ oauth2.GenerateVerifier()  → PKCE verifier
-   ├─ AuthRepository.SaveFlow             database/auth_repository.go:25
+   ├─ AuthRepository.SaveFlow             database/auth_repository.go
    │    W  INSERT oauth_login_flows (state_hash, browser_hash, nonce,
    │                                 pkce_verifier, expires_at = now+5m)
    └─ oauth.AuthCodeURL(state, S256 challenge, nonce)
@@ -138,11 +138,11 @@ Only **hashes** of `state` and `browserSecret` are stored, so a database dump ca
 **1c. Callback — `GET /api/v1/auth/google/callback?state=…&code=…`**
 
 ```
-authHandler.callback                      httpapi/auth.go:51
+authHandler.callback                      httpapi/auth.go
 ├─ read cookie cyberspace_login (missing → 401 invalid_login)
 ├─ delete cookie cyberspace_login
-└─ GoogleLogin.Complete                   auth/google.go:115
-   ├─ AuthRepository.ConsumeFlow          auth_repository.go:42
+└─ GoogleLogin.Complete                   auth/google.go
+   ├─ AuthRepository.ConsumeFlow          auth_repository.go
    │    TX
    │     R  SELECT nonce, pkce_verifier FROM oauth_login_flows
    │        WHERE state_hash=? AND browser_hash=? AND consumed_at IS NULL
@@ -153,7 +153,7 @@ authHandler.callback                      httpapi/auth.go:51
    ├─ check idToken.Nonce == flow.Nonce
    ├─ check claims.email_verified == true
    ├─ check claims.hd == GOOGLE_ALLOWED_DOMAIN  (personal Gmail → refused)
-   ├─ AuthRepository.FindOrBindUser       auth_repository.go:94
+   ├─ AuthRepository.FindOrBindUser       auth_repository.go
    │    TX
    │     R  SELECT … FROM users WHERE google_subject=? FOR UPDATE
    │     R  (if none) SELECT … FROM users WHERE email=? FOR UPDATE
@@ -163,7 +163,7 @@ authHandler.callback                      httpapi/auth.go:51
    │     W  UPDATE users SET google_subject=?, last_login_at=now   (first login)
    │        or UPDATE users SET last_login_at=now                   (later logins)
    ├─ randomToken() → sessionToken
-   └─ AuthRepository.CreateSession        auth_repository.go:193
+   └─ AuthRepository.CreateSession        auth_repository.go
         W  INSERT auth_sessions (user_id, token_hash=sha256(token), expires_at=now+4h)
 ← Set-Cookie cyberspace_session = token (HttpOnly, 4 h)
 ← 303 → FRONTEND_URL
@@ -174,11 +174,11 @@ Error mapping: `ErrInvalidFlow` or `ErrAccessDenied` → **401** with one generi
 **1d. Every protected request — `requireSession()`**
 
 ```
-requireSession                            httpapi/auth.go:110
+requireSession                            httpapi/auth.go
 ├─ read cookie cyberspace_session (missing → 401)
-├─ GoogleLogin.CurrentUser                google.go:205
+├─ GoogleLogin.CurrentUser                google.go
 │    length ≠ 43 → ErrUnauthenticated (no DB hit)
-│    AuthRepository.ResolveSession        auth_repository.go:212
+│    AuthRepository.ResolveSession        auth_repository.go
 │      R  SELECT u.* FROM auth_sessions s JOIN users u
 │         WHERE s.token_hash=? AND revoked_at IS NULL
 │           AND expires_at > now AND u.status='active'
@@ -188,18 +188,18 @@ requireSession                            httpapi/auth.go:110
 **1e. Logout — `DELETE /api/v1/auth/session`**
 
 ```
-authHandler.logout                        httpapi/auth.go:153
+authHandler.logout                        httpapi/auth.go
 ├─ Origin header must equal FRONTEND_URL  (else 403 bad_origin)
-├─ GoogleLogin.SignOut                    google.go:219
-│    AuthRepository.RevokeSession         auth_repository.go:243
+├─ GoogleLogin.SignOut                    google.go
+│    AuthRepository.RevokeSession         auth_repository.go
 │      W  UPDATE auth_sessions SET revoked_at=now, revocation_reason='user_logout'
 └─ delete cookie cyberspace_session → 204
 ```
 
-**1f. Background — `LoginFlowCleanup.Run` (every 1 h)** (`internal/jobs/login_flow_cleanup.go:40`)
+**1f. Background — `LoginFlowCleanup.Run` (every 1 h)** (`internal/jobs/login_flow_cleanup.go`)
 
 ```
-runOnce → AuthRepository.DeleteExpiredFlows(grace = 1h)    auth_repository.go:259
+runOnce → AuthRepository.DeleteExpiredFlows(grace = 1h)    auth_repository.go
    loop:  W  DELETE FROM oauth_login_flows
              WHERE expires_at < now - 1h  LIMIT 1000
           stop when a batch deletes < 1000 rows
@@ -235,8 +235,8 @@ sequenceDiagram
     A->>API: POST /admin/lobby/attendance {studentIds}
     API->>DB: INSERT assessment_access_grants (approved, 4 h window)
     A->>API: POST /admin/lobby/start {studentIds}
-    API->>DB: consume grant, INSERT attempts, deal 1 wireshark + 1 nmap question
-    API->>L: RequestProvision(attempt, lab template)
+    API->>DB: consume grant, INSERT attempts, deal random questions
+    API->>L: RequestProvision(attempt, question, lab template), once per question with a lab
     S->>API: heartbeat now returns activeAttemptId → open workspace
     S->>API: GET /student/attempts/:id (every 8 s)
     S->>API: POST /student/attempts/:id/answers {questionId, answer}
@@ -252,16 +252,16 @@ sequenceDiagram
     API->>L: RequestStop(attempt)
 ```
 
-### The shared rule engine: `Service.evaluate()` (`assessments/service.go:455`)
+### The shared rule engine: `Service.evaluate()` (`assessments/service.go`)
 
 Most student and admin calls first run `evaluate` to work out what the student may do:
 
 ```
 evaluate(userID, now)
-├─ AssessmentRepository.Catalog                     assessment_repository.go:60
+├─ AssessmentRepository.Catalog                     assessment_repository.go
 │    R  SELECT levels ⨝ assessments ⨝ assessment_versions
 │       WHERE all published  ORDER BY level sequence   (first assessment per level)
-├─ AssessmentRepository.StudentState                assessment_repository.go:92
+├─ AssessmentRepository.StudentState                assessment_repository.go
 │    R  SELECT every attempt of the student (+ level_id)  ORDER BY id DESC
 │         → ActiveAttemptID, PassedLevels, LastFailure per level, History (≤50)
 │    R  SELECT assessment_version_id FROM assessment_access_grants
@@ -284,10 +284,11 @@ evaluate(userID, now)
 | 3 | `DELETE /student/lobby` (leaving the Lobby page) | `leaveLobby` → `presence.leave` | MEM only |
 | 4 | `GET /student/attempts/:id` (Workspace, polled every 8 s) | `attempt` → `Service.Attempt` | 5 R |
 | 5 | `GET /student/attempts/:id/questions/:qid/pcap` | `pcap` → `Service.Pcap` | 5 R + file read |
+| 5b | `GET /student/attempts/:id/files/:fileId` (built levels) | `file` → `Service.File` | 5 R + file read |
 | 6 | `POST /student/attempts/:id/answers` | `submit` → `Service.Submit` | TX: 4 R + 2–3 W |
 | 7 | `POST /student/attempts/:id/finish` | `finish` → `Service.Finish` | see 2C |
 
-**Heartbeat** (`service.go:97`)
+**Heartbeat** (`service.go`)
 
 ```
 Heartbeat(userID)
@@ -300,30 +301,31 @@ Heartbeat(userID)
 
 Presence is kept **only in memory**. A student counts as "in the portal" if they sent a heartbeat in the last **30 s**.
 
-**Load attempt** (`service.go:119`)
+**Load attempt** (`service.go`)
 
 ```
 Service.Attempt(userID, attemptID)
-├─ AssessmentRepository.Attempt                 assessment_repository.go:443
+├─ AssessmentRepository.Attempt                 assessment_repository.go
 │    R  SELECT summary + g.user_id FROM attempts ⨝ grants ⨝ versions ⨝ assessments ⨝ levels
-│    dealtQuestions(withFlags=true)             :476
+│    dealtQuestions(withFlags=true)
 │      R  SELECT attempt_questions ⨝ assessment_questions  (+ points, + solved score)
 │      R  SELECT child flag questions ⨝ attempt_question_results (+ submission count)
-│    labViews                                   :556
+│      R  SELECT question_files of the dealt questions
+│    labViews
 │      R  SELECT lab_instances ⨝ lab_instance_services ⨝ ip_allocations ⨝ network_addresses
-│         (newest generation; IP only if status='running')
+│         (newest generation per question; IP only if status='running')
 ├─ owner ≠ userID → ErrNotFound (404; does not reveal that the attempt exists)
 └─ if status ≠ in_progress → hide questions and lab
 ```
 
-**Submit a flag** (`service.go:140`)
+**Submit a flag** (`service.go`)
 
 ```
 Service.Submit(userID, attemptID, flagID, answer)
 ├─ trim; 1..256 chars              else 400 invalid_input
 ├─ limiter.allow(attemptID)        MEM  max 20 per minute per attempt → 429
 ├─ evaluation.Digest(answerKey, answer)   HMAC-SHA256(lowercase(trim(answer)))
-└─ AssessmentRepository.SubmitAnswer       assessment_repository.go:596
+└─ AssessmentRepository.SubmitAnswer       assessment_repository.go
      TX
       R  SELECT t.status, deadline_at, score_awarded, g.user_id
          FROM attempts … WHERE t.id=?  FOR UPDATE OF t     ← serializes with finish
@@ -355,13 +357,13 @@ The plain-text answer is **never stored**. Only its HMAC is stored, so a databas
 | 6 | `GET /admin/attempts/:id` | `adminAttempt` → `Service.AdminAttempt` | 5 R |
 | 7 | `POST /admin/attempts/:id/end` | `end` → `Service.End` | see 2C + audit |
 | 8 | `POST /admin/attempts/:id/revoke {reason}` | `revoke` → `Service.Revoke` | see 2C + audit |
-| 9 | `POST /admin/attempts/:id/lab/restart` | `restartLab` → `Service.RestartLab` | see below |
+| 9 | `POST /admin/attempts/:id/questions/:questionId/lab/restart` | `restartLab` → `Service.RestartLab` | see below |
 | 10 | `GET /admin/question-bank` | `questionBank` → `Service.QuestionBank` | 1 R + 2 R per assessment + `os.Stat` pcap |
 | 11 | `GET /admin/students?search=` | `students` → `Service.StudentRecords` | 2 R |
 | 12 | `POST /admin/students/import` (multipart `file`, .xlsx) | `userHandler.importStudents` → `users.Service.ImportStudents` → `UserRepository.ImportStudents` | one transaction: 2 locking R per 500 rows, batched W, audit |
 | 13 | `GET /admin/admins`, `POST /admin/admins {name, email}` | `userHandler.admins` / `createAdmin` → `users.Service` | 1 R / 1 W + audit |
 
-**Bulk actions use `Service.each()`** (`service.go:519`). For every student ID (duplicates are skipped):
+**Bulk actions use `Service.each()`** (`service.go`). For every student ID (duplicates are skipped):
 
 ```
 each(actor, action, studentIDs, run)
@@ -373,7 +375,7 @@ for publicID:
 ← [{studentId, ok, attemptId?, error?, warning?}, ...]   (one student failing does not stop the rest)
 ```
 
-**Lobby** (`service.go:203`)
+**Lobby** (`service.go`)
 
 ```
 Lobby()
@@ -383,13 +385,13 @@ Lobby()
 └─ per student: evaluate()                 3 R each   → eligibility, attendance, active attempt
 ```
 
-**Mark attendance** (`service.go:250`)
+**Mark attendance** (`service.go`)
 
 ```
 run(student):
 ├─ presence.isOnline(student) ?   MEM  else ErrNotInLobby (student must have the portal open)
 ├─ evaluate() → must be eligible  else ErrNotEligible
-└─ AssessmentRepository.MarkAttendance            assessment_repository.go:270
+└─ AssessmentRepository.MarkAttendance            assessment_repository.go
      TX
       R  SELECT id FROM users WHERE id=? FOR UPDATE      (lockUser: serializes per student)
       R  SELECT existing approved grant → if found, return (idempotent)
@@ -398,47 +400,50 @@ run(student):
 + audit "attendance.mark"
 ```
 
-**Cancel attendance** (`service.go:268`): `W UPDATE assessment_access_grants SET status='revoked'`. If 0 rows change, it returns `ErrNoAttendance`. The action is audited as `attendance.cancel`.
+**Cancel attendance** (`service.go`): `W UPDATE assessment_access_grants SET status='revoked'`. If 0 rows change, it returns `ErrNoAttendance`. The action is audited as `attendance.cancel`.
 
-**Start test** (`service.go:281`)
+**Start test** (`service.go`)
 
 ```
 run(student):
 ├─ evaluate() → must be eligible AND AttendanceMarked
-├─ AssessmentRepository.StartAttempt               assessment_repository.go:352
+├─ AssessmentRepository.StartAttempt               assessment_repository.go
 │    TX
 │     R  lockUser (SELECT users FOR UPDATE)
 │     R  SELECT COUNT(*) active attempts → >0 → ErrNotEligible
 │     R  SELECT approved grant for this version   → none → ErrNoAttendance
 │     W  UPDATE assessment_access_grants SET status='consumed'
+│     dealQuestions:
+│       R  SELECT questions_per_attempt, pass_percent FROM assessment_versions
+│       Level 1 (both NULL): for pool in ["wireshark", "nmap"]:
+│         R  SELECT … WHERE pool=? ORDER BY RAND() LIMIT 1     ← one per pool
+│       built level:
+│         R  SELECT … ORDER BY RAND() LIMIT questions_per_attempt
+│         R  SELECT SUM(points) of the dealt flags → max_score;
+│            pass_score = pass_percent of it
 │     W  INSERT attempts (status='in_progress', started_at=now,
-│                         deadline_at=now+duration, max_score)
-│     for pool in ["wireshark", "nmap"]:
-│       R  SELECT id, code, lab_template_version_id FROM assessment_questions
-│          WHERE version=? AND pool=? AND parent_question_id IS NULL
-│          ORDER BY RAND() LIMIT 1                ← random question per pool
-│       W  INSERT attempt_questions (attempt_id, question_id, sequence_no)
+│                         deadline_at=now+duration, max_score, pass_score)
+│     W  INSERT attempt_questions (attempt_id, question_id, sequence_no)   per question
 │     W  INSERT attempt_events (event='started', to='in_progress', {questions})
 ├─ presence.leave(student)                        MEM
-├─ if the nmap question has a lab template:
-│    LabRepository.RequestProvision(attemptID, templateID)  → see Flow 3, step 1
+├─ for each dealt question with a lab template:
+│    LabRepository.RequestProvision(attemptID, questionID, templateID)  → see Flow 3, step 1
 │    (failure only adds a `warning`; the attempt still stands)
 + audit "attempt.start"
 ```
 
-**Restart lab** (`service.go:355`)
+**Restart lab** (`service.go`)
 
 ```
 restartLab
 ├─ repo.Attempt → must be in_progress           5 R
-├─ repo.AttemptLab                               R  SELECT MAX(lab_template_version_id)
-│                                                    of the attempt's nmap question
+├─ the question must be dealt to the attempt and have a lab, else ErrNoLab (409)
 └─ labs.RequestProvision                         → Flow 3 step 1 (new generation_no)
      existing active lab → ErrLabActive (409)
 + audit "lab.restart"
 ```
 
-### 2C. End of the attempt: `Service.finish()` (`service.go:507`)
+### 2C. End of the attempt: `Service.finish()` (`service.go`)
 
 An attempt can end in four ways. All four go through `finish`:
 
@@ -451,7 +456,7 @@ An attempt can end in four ways. All four go through `finish`:
 
 ```
 finish(attemptID, actorID, mode, reason)
-├─ AssessmentRepository.FinishAttempt                 assessment_repository.go:717
+├─ AssessmentRepository.FinishAttempt                 assessment_repository.go
 │    TX
 │     R  SELECT status, score_awarded, pass_score, deadline_at
 │        FROM attempts … FOR UPDATE OF t
@@ -466,7 +471,7 @@ finish(attemptID, actorID, mode, reason)
 End / Revoke additionally:  W  INSERT audit_logs
 ```
 
-**Expiry job** (`service.go:423`, started in `main.go:133`)
+**Expiry job** (`service.go`, started in `main.go`)
 
 ```
 every 5 s: ExpireDue
@@ -483,11 +488,12 @@ every 5 s: ExpireDue
 
 | Table | Read by | Written by |
 | --- | --- | --- |
-| `levels`, `assessments`, `assessment_versions` | Catalog | — (seeded by `cmd/import-questions`) |
-| `assessment_questions`, `answer_validators` | StartAttempt, dealtQuestions, SubmitAnswer, QuestionBank | — (seeded) |
+| `levels`, `assessments`, `assessment_versions` | Catalog | `cmd/import-questions` (Level 1), level builder |
+| `assessment_questions`, `answer_validators` | StartAttempt, dealtQuestions, SubmitAnswer, QuestionBank | `cmd/import-questions` (Level 1), level builder |
+| `question_files` | dealtQuestions | level builder |
 | `assessment_access_grants` | StudentState, AttendanceUsers, MarkAttendance, StartAttempt | MarkAttendance (insert), CancelAttendance (revoked), StartAttempt (consumed) |
 | `attempts` | nearly everything | StartAttempt (insert), SubmitAnswer (score), FinishAttempt (status/result) |
-| `attempt_questions` | dealtQuestions, AttemptLab | StartAttempt |
+| `attempt_questions` | dealtQuestions | StartAttempt |
 | `question_submissions` | dealtQuestions (count), SubmitAnswer | SubmitAnswer |
 | `attempt_question_results` | dealtQuestions, SubmitAnswer | SubmitAnswer (upsert) |
 | `attempt_events` | — | StartAttempt, FinishAttempt |
@@ -523,10 +529,10 @@ stateDiagram-v2
 
 Generated columns hold the "one active" rules, enforced by unique keys:
 
-- `lab_instances.active_attempt_id` = `attempt_id` while the status is queued, provisioning, running or stopping. **One active lab per attempt.**
+- `lab_instances.active_attempt_id` = `attempt_id` while the status is queued, provisioning, running or stopping. It is unique together with the lab's slot (its question). **One active lab per question of an attempt**, so an attempt may run several.
 - `ip_allocations.active_network_address_id` / `active_service_id` = set while `released_at IS NULL`. **One active lab per IP address.**
 
-### Engine startup (`engine.go:74`)
+### Engine startup (`engine.go`)
 
 ```
 Engine.Run(ctx)
@@ -535,7 +541,7 @@ Engine.Run(ctx)
 Defaults: lease 5 min, Docker op timeout 60 s, retry delay 5 s × attempt, max_attempts 3
 ```
 
-### Step 1 — Request a lab: `LabRepository.RequestProvision` (`lab_repository.go:39`)
+### Step 1 — Request a lab: `LabRepository.RequestProvision` (`lab_repository.go`)
 
 Called by `Service.Start` and `Service.restartLab`. If MySQL reports a deadlock, the transaction is retried up to 3 times.
 
@@ -549,9 +555,10 @@ TX (READ COMMITTED)
       AND active labs on host < dh.max_instances
     ORDER BY na.id LIMIT 1                 ← lowest free IP (e.g. 192.168.20.182)
     no row → ErrNoFreeAddress (503 no_lab_capacity)
- R  SELECT MAX(generation_no)+1 FROM lab_instances WHERE attempt_id=?
- W  INSERT lab_instances (status='queued', generation_no)
-    duplicate uq_lab_instances_one_active → ErrLabActive
+ R  SELECT MAX(generation_no)+1 FROM lab_instances
+    WHERE attempt_id=? AND lab_slot=?          ← lab_slot is the question ID
+ W  INSERT lab_instances (question_id, status='queued', generation_no)
+    duplicate uq_lab_instances_active_slot → ErrLabActive
  W  INSERT lab_instance_services (service_name='target', state='pending',
                                   internal_hostname='cyberspace-lab-<instanceID>')
  W  INSERT ip_allocations (network_address_id, lab_instance_service_id)   ← IP reserved
@@ -559,7 +566,7 @@ TX (READ COMMITTED)
                                idempotency_key='provision:<instanceID>')
 ```
 
-### Step 2 — A worker claims the job: `Engine.RunOnce` → `ClaimJob` (`lab_repository.go:235`)
+### Step 2 — A worker claims the job: `Engine.RunOnce` → `ClaimJob` (`lab_repository.go`)
 
 ```
 TX
@@ -576,29 +583,30 @@ TX
 
 The job then runs with its own timeout of 2 × 60 s. Shutdown does not cancel it, so a container is never left running without its state being recorded.
 
-### Step 3 — Provision: `Engine.provision` (`engine.go:127`)
+### Step 3 — Provision: `Engine.provision` (`engine.go`)
 
 ```
 provision(job)
-├─ LabRepository.LoadTarget                    lab_repository.go:376
+├─ LabRepository.LoadTarget                    lab_repository.go
 │    R  SELECT li.status, ltv.yaml_spec, np.name (Docker network), na.ip_address
 │       FROM lab_instances ⨝ lab_template_versions ⟕ services ⟕ ip_allocations
 │            ⟕ network_addresses ⟕ network_pools
 │    labs.ParseSpec(yaml) → Spec{Image}          (repository name must be lower case)
 ├─ status not queued/provisioning → CompleteJob('cancelled')   (a stop came first)
-├─ LabRepository.MarkProvisioning              :419   via transition()
+├─ LabRepository.MarkProvisioning   via transition()
 │    TX
 │     R  SELECT status FROM lab_instances FOR UPDATE   (must be queued|provisioning)
 │     W  UPDATE lab_instances SET status='provisioning', started_at
 │     W  UPDATE lab_instance_services SET state='creating'
-├─ EXT runtime.Remove("cyberspace-lab-<id>")   docker/runtime.go:82
+├─ EXT runtime.Remove("cyberspace-lab-<id>")   docker/runtime.go
 │        ContainerRemove(force, volumes)  ← clears a leftover from a crashed run
-├─ EXT runtime.Start(Container{Name, Image, Network:"macvlan", IP})   runtime.go:52
+├─ EXT runtime.Start(Container{Name, Image, Network:"macvlan", IP})   runtime.go
 │        ContainerCreate(image, labels {cyberspace.managed=true,
 │                         cyberspace.lab_instance_id=<id>},
-│                         network macvlan, static IPv4Address)
+│                         network macvlan, static IPv4Address,
+│                         limits: 1 GiB memory and no swap, 1 CPU, 512 processes)
 │        ContainerStart(id)
-├─ LabRepository.MarkRunning(containerID)      :438   via transition()
+├─ LabRepository.MarkRunning(containerID)   via transition()
 │    TX
 │     R  SELECT status FOR UPDATE   (must be provisioning, else ErrStateChanged)
 │     W  UPDATE lab_instances SET status='running', ready_at=now
@@ -629,7 +637,7 @@ notStarted(err)
 
 The admin then sees the lab as failed on the Monitoring page and can click **Restart lab**.
 
-### Step 4 — Request a stop: `LabRepository.RequestStop` (`lab_repository.go:165`)
+### Step 4 — Request a stop: `LabRepository.RequestStop` (`lab_repository.go`)
 
 Called by `Service.finish` (all four ways an attempt ends) and by the sweep.
 
@@ -637,6 +645,7 @@ Called by `Service.finish` (all four ways an attempt ends) and by the sweep.
 TX
  R  SELECT id, status FROM lab_instances WHERE active_attempt_id=? FOR UPDATE
     no active lab → return (safe to call repeatedly)
+ then, for each active lab of the attempt:
  W  UPDATE orchestration_jobs SET status='cancelled'
     WHERE instance=? AND job_type='provision' AND status='pending'   ← withdraw an unclaimed start
  if status was 'queued' and a job was withdrawn (no container was ever created):
@@ -647,12 +656,12 @@ TX
     ON DUPLICATE KEY UPDATE … reset to 'pending' only if the old stop job had 'failed'
 ```
 
-### Step 5 — Stop: `Engine.stop` (`engine.go:194`)
+### Step 5 — Stop: `Engine.stop` (`engine.go`)
 
 ```
 stop(job)
 ├─ EXT runtime.Remove("cyberspace-lab-<id>")   ContainerRemove(force)  (missing = OK)
-├─ LabRepository.MarkStopped                   :461  via transition() (must be 'stopping')
+├─ LabRepository.MarkStopped  via transition() (must be 'stopping')
 │     finishInstance('stopped','removed')
 │       W  UPDATE lab_instances SET status='stopped', stopped_at
 │       W  UPDATE lab_instance_services SET state='removed'
@@ -662,7 +671,7 @@ on failure: RetryJob (attempt < 3) or CompleteJob('failed'). The instance stays 
 and keeps its IP; the next sweep requeues the stop job.
 ```
 
-### Step 6 — Sweep, every 30 s: `Engine.Sweep` (`engine.go:235`)
+### Step 6 — Sweep, every 30 s: `Engine.Sweep` (`engine.go`)
 
 The sweep is the self-healing loop.
 
@@ -704,10 +713,10 @@ Only containers labelled `cyberspace.managed=true` are ever touched, so nothing 
 | T−5 min | Student | Signs in with Google | `oauth_login_flows`, `users.last_login_at`, `auth_sessions` |
 | T−4 min | Student | Opens the Lobby page; heartbeat every 5 s | memory only |
 | T−3 min | Admin | Monitoring shows the student online → **Mark attendance** | `assessment_access_grants` (approved), `audit_logs` |
-| T 0 | Admin | **Start** | grant → consumed, `attempts`, `attempt_questions` ×2, `attempt_events`, `lab_instances` (queued), `lab_instance_services`, `ip_allocations`, `orchestration_jobs` (provision), `audit_logs` |
+| T 0 | Admin | **Start** | grant → consumed, `attempts`, `attempt_questions`, `attempt_events`, and for each lab: `lab_instances` (queued), `lab_instance_services`, `ip_allocations`, `orchestration_jobs` (provision), `audit_logs` |
 | T+1 s | Engine | Worker claims the job → Docker create/start on macvlan | job running → succeeded; instance provisioning → running |
 | T+5 s | Student | Heartbeat returns `activeAttemptId` → Workspace opens; polls every 8 s and sees the lab IP | — |
-| T+… | Student | Downloads the pcap, scans the lab IP with nmap, submits flags | `question_submissions`, `attempt_question_results`, `attempts.score_awarded` |
+| T+… | Student | Downloads files, works on the lab IPs, submits flags | `question_submissions`, `attempt_question_results`, `attempts.score_awarded` |
 | T+end | Student / Admin / expiry job | Finish / End / Revoke / deadline | `attempts` → evaluated or revoked, `attempt_events`, instance → stopping, `orchestration_jobs` (stop) |
 | +1 s | Engine | Worker removes the container | instance → stopped, `ip_allocations.released_at` (IP reusable) |
 | next | Student | Overview shows the result, the next level, or a 24 h cooldown | — |

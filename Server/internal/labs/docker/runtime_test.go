@@ -113,6 +113,7 @@ func TestStartCreatesContainerOnNetworkWithFixedIP(t *testing.T) {
 	var body struct {
 		Image            string
 		Labels           map[string]string
+		HostConfig       struct{ Memory, MemorySwap, NanoCpus, PidsLimit int64 }
 		NetworkingConfig struct {
 			EndpointsConfig map[string]struct {
 				IPAMConfig struct{ IPv4Address string }
@@ -131,6 +132,10 @@ func TestStartCreatesContainerOnNetworkWithFixedIP(t *testing.T) {
 	}
 	if got := body.NetworkingConfig.EndpointsConfig["macvlan"].IPAMConfig.IPv4Address; got != "192.168.20.182" {
 		t.Fatalf("macvlan IPv4Address = %q; want 192.168.20.182", got)
+	}
+	if h := body.HostConfig; h.Memory != maxMemoryBytes || h.MemorySwap != maxMemoryBytes ||
+		h.NanoCpus != maxNanoCPUs || h.PidsLimit != maxProcesses {
+		t.Fatalf("HostConfig = %+v; want the lab resource limits", h)
 	}
 }
 

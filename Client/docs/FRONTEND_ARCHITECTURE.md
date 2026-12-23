@@ -1,8 +1,10 @@
 # Frontend Architecture
 
-Last reviewed: 2026-09-10
+Last reviewed: 2026-12-22
 
 ## Folder structure
+
+Paths are relative to `Client/`.
 
 ```text
 src/
@@ -11,76 +13,63 @@ src/
     ui/              reusable interaction and feedback primitives
   features/
     auth/            authentication context
-    assessments/     assessment editor tests
+    levels/          level builder forms and tests
+    users/           student import and account tests
+    assessments/     student assessment tests
     learning/        learning interaction tests
     monitoring/      monitoring action tests
-  lib/               formatting and optional WebMCP bridge
-  mocks/             deterministic fictional seed records
+  hooks/             polling and countdown clock
+  lib/               assessment labels, formatting, optional WebMCP bridge
+  mocks/             demo learning materials, and users for tests
   pages/
-    admin/            monitoring, assessment management/editor, students
-    student/          learning, material detail, assessments, workspace
-  routes/             centralized router and navigation configuration
-  services/           repository interface and mock implementation
-  test/               shared test setup and render harness
-  types/              domain and optional browser API types
+    admin/           monitoring, levels, question bank, students, administrators
+    student/         learning, assessments, test portal, workspace
+  routes/            route tree and navigation
+  services/          API clients, and the demo learning repository
+  test/              shared test setup and render harness
+  types/             API, domain and optional browser API types
 ```
-
-Configuration is kept at the repository root. Product documentation is in `docs/`; browser QA automation is in `scripts/`.
 
 ## Routing
 
-`src/routes/AppRoutes.tsx` is the central route tree. `RequireAuth` redirects signed-out users to `/login` and remembers the requested path. `RequireRole` compares the session role with the required route role and redirects mismatches to `/unauthorized`.
+`src/routes/AppRoutes.tsx` is the route tree. `RequireAuth` redirects signed-out users to `/login`. `RequireRole` sends a user with the wrong role to `/unauthorized`. `src/routes/navigation.ts` defines each role's menu and landing page. See `ROUTES.md` for every page.
 
-`src/routes/navigation.ts` is the single source for role navigation and landing routes. The shell closes mobile navigation after any location change. Detail routes remain inside the correct role guard.
+## Authentication
 
-## Authentication and role guarding
+`AuthProvider` calls `GET /api/v1/me` on every page load. The session is in an HTTP-only cookie that JavaScript cannot read, and nothing is kept in local storage. Sign-in is a full-page navigation to the API, which redirects to Google and back.
 
-`AuthProvider` owns the small session state. Sign-in selects one deterministic demo user and writes it to local storage. Initial context state reads that record, allowing refresh persistence. Sign-out removes it.
+The guards are a convenience, not a security boundary: the server checks the session and role on every request.
 
-This is a frontend convenience only. The future backend must issue and validate a secure session, enforce authorization for every operation, and return a current-user payload. Frontend guards must never be treated as the production security boundary.
+## Services
 
-## Component boundaries
+| File | Purpose |
+| --- | --- |
+| `services/api.ts` | `apiRequest` sends the cookie and turns failures into `ApiError` with the server's `code` and message |
+| `services/auth.ts` | Current user, sign-in and sign-out |
+| `services/assessments.ts` | Student assessments, and administrator monitoring, question bank and student records |
+| `services/levels.ts` | Level builder |
+| `services/users.ts` | Student import and administrator accounts |
+| `services/repositories.ts` | `PlatformRepository`: learning materials from demo data |
 
-- `AppShell` owns desktop/mobile navigation, top bar, role identity, and nested route outlet.
-- Page components own query/filter/form interaction state and call the repository.
-- Domain-heavy secondary surfaces are kept close to their page (session details, editor sections, student details) rather than abstracted prematurely.
-- Shared UI components cover patterns used across several domains: buttons, badges, progress, search, pagination, toasts, dropdowns, loading/empty/error feedback, confirmation dialogs, and drawers.
-- Confirmation dialogs and drawers restore focus and handle Escape; the drawer also traps Tab within its panel.
+To connect learning to the API, add an implementation of `PlatformRepository` that makes HTTP requests. Its pages already depend only on that interface.
 
-## State management
+## State and live data
 
-- React Context: current mock user only.
-- Local/component state: forms, filters, selection, overlays, feedback, and temporary drafts.
-- Repository singleton: in-memory mock domain mutations during the running session.
-- Local storage: selected mock user only.
+- The signed-in user is in React Context. Everything else is component state; there is no global state library.
+- `usePolling` reloads data on an interval and keeps the last good result if a refresh fails. The test portal and live monitoring poll every 5 seconds, and the workspace every 8.
+- The server owns deadlines and scores. The student's countdown is corrected using the server time sent with each attempt.
 
-No global state library is needed at this scale. Backend integration may add a server-state query library later if caching, invalidation, retry, and concurrent updates justify it.
+## Components
 
-## Mock service layer
+- `AppShell` owns the sidebar, mobile drawer, top bar and page outlet.
+- Pages own their search, form and dialog state and call the services.
+- Dialogs and drawers restore focus and close on Escape; the drawer also traps Tab.
+- Handlers passed to dialogs on polling pages must be stable (`useCallback`), because dialogs refocus when their handler changes.
 
-`PlatformRepository` declares the operations pages use. `MockPlatformRepository` implements them against cloned deterministic arrays, returns cloned results, and adds a short delay. This prevents components from importing seed data or mutating it directly.
+## Design tokens
 
-An API repository should implement the same interface initially. As the backend contract matures, list arguments should move from client-side filtering into typed query objects, and mutations should return authoritative records plus version/audit metadata.
+`src/styles.css` defines the Tailwind theme tokens and shared form, heading and surface styles. JSX uses semantic utilities such as `bg-primary` and `text-secondary` instead of hex values.
 
-## Expected backend integration points
+## Optional WebMCP tool
 
-- Replace role selection with session establishment and `GET /me`.
-- Move learning progress, assessment attempts, definitions, students, and session records to API repositories.
-- Make booking records a read-only integration response.
-- Make remaining time, grading, environment state, and administrative action history server-authoritative.
-- Send sensitive actions with idempotency keys and record actor/reason/timestamp.
-- Validate YAML with a backend schema and security policy before publishing.
-- Provision lab environments asynchronously and report a typed provisioning state.
-- Add event delivery or polling only when real telemetry exists.
-
-The frontend-driven request/response draft is in `docs/BACKEND_CONTRACT_DRAFT.md`.
-
-## Design token strategy
-
-`src/styles.css` defines Tailwind v4 theme tokens for primary royal blue, dark hover blue, light blue, application background, surface text, secondary text, borders, status colors, and the sans-serif stack. JSX uses semantic token utilities (`bg-primary`, `text-secondary`, `border-border`) instead of scattering hex values.
-
-Base form, page heading, eyebrow, and surface patterns are defined once in the component layer. Status-specific Tailwind colors remain centralized inside `StatusBadge`.
-
-## Optional WebMCP surface
-
-`WebMcpBridge` feature-detects `document.modelContext` and registers one real, non-speculative tool: updating lesson completion through the same repository as the visible interface. It validates inputs, returns concise data, and dispatches a refresh event. Browsers without the proposed API ignore it cleanly.
+Where the browser supports `document.modelContext`, `WebMcpBridge` registers one tool that updates lesson completion in the demo learning repository. Other browsers ignore it.
