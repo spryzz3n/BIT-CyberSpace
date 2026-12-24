@@ -157,6 +157,7 @@ GitHub Actions runs all of this, database tests included, on every pull request.
 ## Documentation
 
 - [Project overview](cyberspace.md): who uses it and what works today
+- [Roadmap](ROADMAP.md): what we plan to add, and why
 - [Product rules and terms](Client/docs/PROJECT_CONTEXT.md)
 - [Server program flows](Server/docs/PROGRAM_FLOWS.md): requests traced from browser to database
 - [Client architecture](Client/docs/FRONTEND_ARCHITECTURE.md) and [routes](Client/docs/ROUTES.md)
