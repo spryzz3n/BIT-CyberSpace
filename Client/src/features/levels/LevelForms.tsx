@@ -1,8 +1,10 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { BusyLabel } from '../../components/ui/Feedback'
-import type { AnswerInput, LevelInput, LevelQuestion, QuestionInput } from '../../types/levels'
+import { errorMessage } from '../../services/api'
+import { levelsApi } from '../../services/levels'
+import type { AnswerInput, LabImages, LevelInput, LevelQuestion, QuestionInput } from '../../types/levels'
 
 export const emptyLevel: LevelInput = {
   name: '',
@@ -96,6 +98,7 @@ export function QuestionForm({
   onCancel: () => void
 }) {
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
+  const [hasLab, setHasLab] = useState(Boolean(initial?.image))
   const [image, setImage] = useState(initial?.image ?? '')
   const [answers, setAnswers] = useState<AnswerRow[]>(
     initial?.answers.length
@@ -114,7 +117,7 @@ export function QuestionForm({
     try {
       await onSubmit({
         prompt,
-        image,
+        image: hasLab ? image.trim() : '',
         answers: answers.map(({ id, prompt: p, answer, marks }) => ({ id, prompt: p, answer, marks })),
       })
     } finally {
@@ -128,10 +131,20 @@ export function QuestionForm({
         <Field label="Question" hint="The scenario as students read it">
           <textarea className="input min-h-32 resize-y" required maxLength={20000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         </Field>
-        <Field label="Docker image" hint="Each student dealt this question gets their own container on the lab network. Leave empty for no lab.">
-          <input className="input font-mono" maxLength={160} value={image} placeholder="e.g. scenario2-web:latest"
-            onChange={(e) => setImage(e.target.value)} />
-        </Field>
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-medium text-strong">Lab</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-strong">
+            <label className="flex items-center gap-2">
+              <input type="radio" name="lab" checked={!hasLab} onChange={() => setHasLab(false)} />
+              No lab
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="lab" checked={hasLab} onChange={() => setHasLab(true)} />
+              Use an image on the server
+            </label>
+          </div>
+          {hasLab && <ImageField value={image} onChange={setImage} />}
+        </fieldset>
 
         <div>
           <div className="flex items-baseline justify-between">
@@ -187,6 +200,59 @@ export function QuestionForm({
       </div>
     </form>
   )
+}
+
+// ImageField picks or types the name of an image already on the server. The
+// server checks the name again when the question is saved.
+function ImageField({ value, onChange }: { value: string; onChange: (image: string) => void }) {
+  const [list, setList] = useState<LabImages | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let current = true
+    levelsApi.images()
+      .then((images) => { if (current) setList(images) })
+      .catch((err) => { if (current) setError(errorMessage(err, 'The list of images could not be loaded.')) })
+    return () => { current = false }
+  }, [])
+
+  const name = value.trim()
+  let status = 'Loading the images on the server…'
+  let warn = false
+  if (error) {
+    status = `${error} You can still type a name.`
+    warn = true
+  } else if (list && !list.available) {
+    status = 'Docker is not connected, so the name cannot be checked.'
+    warn = true
+  } else if (list && name && !hasImage(list.images, name)) {
+    status = 'No image with this name is on the server.'
+    warn = true
+  } else if (list && name) {
+    status = 'This image is on the server.'
+  } else if (list) {
+    status = `${list.images.length} image(s) on the server.`
+  }
+
+  return (
+    <div>
+      <Field label="Docker image" hint="Pick an image or type its name. Each student dealt this question gets their own container on the lab network.">
+        <input className="input font-mono" required maxLength={160} value={value} list="lab-images" autoComplete="off" spellCheck={false}
+          aria-describedby="lab-image-status" placeholder="e.g. scenario2-web:latest" onChange={(e) => onChange(e.target.value)} />
+      </Field>
+      <datalist id="lab-images">
+        {list?.images.map((image) => <option key={image} value={image} />)}
+      </datalist>
+      <p id="lab-image-status" role="status" className={`mt-1.5 text-xs ${warn ? 'text-warning' : 'text-secondary'}`}>{status}</p>
+    </div>
+  )
+}
+
+// hasImage matches as Docker does: a name without a tag means ":latest".
+// Digests are not in the list, so they are left for the server to check.
+function hasImage(images: string[], name: string) {
+  if (name.includes('@')) return true
+  const tagged = name.lastIndexOf(':') > name.lastIndexOf('/')
+  return images.includes(tagged ? name : `${name}:latest`)
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {

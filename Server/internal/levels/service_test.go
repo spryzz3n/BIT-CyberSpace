@@ -9,9 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 	"unicode/utf8"
 
 	"go.uber.org/zap"
@@ -36,6 +38,29 @@ type fakeRepo struct {
 	files     []NewFile
 	removed   []string // stored names returned by deletions
 	audits    []assessments.AuditEntry
+	level     Level
+	published bool
+}
+
+func (r *fakeRepo) Get(context.Context, uint64) (Level, error) { return r.level, r.err }
+
+func (r *fakeRepo) Publish(context.Context, uint64, time.Time) error {
+	r.published = r.err == nil
+	return r.err
+}
+
+// fakeImages is a lab host holding the named images.
+type fakeImages struct {
+	names []string
+	err   error
+	asked []string
+}
+
+func (i *fakeImages) Images(context.Context) ([]string, error) { return i.names, i.err }
+
+func (i *fakeImages) HasImage(_ context.Context, name string) (bool, error) {
+	i.asked = append(i.asked, name)
+	return slices.Contains(i.names, name), i.err
 }
 
 func (r *fakeRepo) Create(_ context.Context, _ uint64, in LevelInput) (uint64, error) {
@@ -334,5 +359,92 @@ func TestDeletingALevelRemovesItsFilesOnlyOnSuccess(t *testing.T) {
 	}
 	if _, _, err := service.FilePath(ctx, 2, 5, 9); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("FilePath(missing) error = %v; want ErrNotFound", err)
+	}
+}
+
+func TestQuestionIsSavedOnlyWhenItsImageIsOnTheServer(t *testing.T) {
+	down := errors.New("dial unix /var/run/docker.sock: connection refused")
+	for _, tt := range []struct {
+		name   string
+		images Images
+		image  string
+		want   error
+	}{
+		{"on the server", &fakeImages{names: []string{"web:v1"}}, "web:v1", nil},
+		{"not on the server", &fakeImages{names: []string{"web:v1"}}, "web:v2", ErrInvalidInput},
+		{"no lab", &fakeImages{err: down}, "", nil},
+		{"docker down", &fakeImages{err: down}, "web:v1", ErrImagesUnavailable},
+		{"running without docker", nil, "web:v1", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			service, repo := newTestService(t, 0)
+			service.cfg.Images = tt.images
+			in := QuestionInput{Prompt: "p", Image: tt.image, Answers: []AnswerInput{{Prompt: "a", Answer: "b", Marks: 1}}}
+
+			_, createErr := service.CreateQuestion(ctx, admin, 2, in)
+			in.Answers[0].Answer = "b"
+			updateErr := service.UpdateQuestion(ctx, admin, 2, 5, in)
+			for action, err := range map[string]error{"create": createErr, "update": updateErr} {
+				if !errors.Is(err, tt.want) {
+					t.Errorf("%s error = %v; want %v", action, err, tt.want)
+				}
+			}
+			want := 0
+			if tt.want == nil {
+				want = 2
+			}
+			if len(repo.questions) != want {
+				t.Errorf("saved %d time(s); want %d", len(repo.questions), want)
+			}
+			if tt.want != nil && strings.Contains(Message(createErr), "docker.sock") {
+				t.Errorf("Message() = %q; want no internal detail", Message(createErr))
+			}
+		})
+	}
+}
+
+func TestPublishChecksImagesAgain(t *testing.T) {
+	draft := Level{Built: true, Status: StatusDraft, Questions: []Question{
+		{Image: "web:v1"}, {Image: ""}, {Image: "gone:v1"}, {Image: "gone:v1"}, {Image: "lost:v2"},
+	}}
+
+	service, repo := newTestService(t, 0)
+	images := &fakeImages{names: []string{"web:v1"}}
+	service.cfg.Images = images
+	repo.level = draft
+	err := service.Publish(ctx, admin, 2)
+	if !errors.Is(err, ErrNotReady) || repo.published {
+		t.Fatalf("Publish() = %v, published = %v; want ErrNotReady", err, repo.published)
+	}
+	if got := Message(err); got != "these lab images are not on the server: gone:v1, lost:v2" {
+		t.Fatalf("Message() = %q; want each missing image once", got)
+	}
+	if len(images.asked) != 3 {
+		t.Fatalf("asked Docker about %v; want each image once", images.asked)
+	}
+
+	images.err = errors.New("daemon stopped")
+	if err := service.Publish(ctx, admin, 2); !errors.Is(err, ErrImagesUnavailable) || repo.published {
+		t.Fatalf("Publish() with docker down = %v, published = %v", err, repo.published)
+	}
+
+	images.names, images.err = []string{"web:v1", "gone:v1", "lost:v2"}, nil
+	if err := service.Publish(ctx, admin, 2); err != nil || !repo.published {
+		t.Fatalf("Publish() = %v, published = %v; want published", err, repo.published)
+	}
+}
+
+func TestImagesReportsWhetherDockerIsConnected(t *testing.T) {
+	service, _ := newTestService(t, 0)
+	if list, err := service.Images(ctx); err != nil || list.Available || list.Images == nil {
+		t.Fatalf("Images() without docker = %+v, %v; want unavailable with an empty list", list, err)
+	}
+	service.cfg.Images = &fakeImages{names: []string{"web:v1"}}
+	if list, err := service.Images(ctx); err != nil || !list.Available || !slices.Equal(list.Images, []string{"web:v1"}) {
+		t.Fatalf("Images() = %+v, %v", list, err)
+	}
+	service.cfg.Images = &fakeImages{err: errors.New("daemon stopped")}
+	if _, err := service.Images(ctx); !errors.Is(err, ErrImagesUnavailable) {
+		t.Fatalf("Images() with docker down = %v; want ErrImagesUnavailable", err)
 	}
 }

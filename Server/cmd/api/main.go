@@ -121,6 +121,27 @@ func run() error {
 	}
 	application.Assessments = assessmentService
 
+	// Labs run in Docker, so the API must run on the Docker host. Production
+	// refuses to start without Docker; development continues without labs,
+	// since most work there needs no containers.
+	//
+	// A removed lab's output is kept in the lab log directory for a while.
+	labLogs := labs.NewLogStore(cfg.LabLogDir, time.Duration(cfg.LabLogRetentionDays)*24*time.Hour, log)
+	dockerContext, cancelDocker := context.WithTimeout(context.Background(), 10*time.Second)
+	labRuntime, err := docker.New(dockerContext, labLogs, log)
+	cancelDocker()
+	// Stays a nil interface without Docker, which turns image checks off.
+	var labImages levels.Images
+	switch {
+	case err != nil && cfg.AppEnv == "production":
+		log.Error("Docker connection failed", zap.Error(err))
+		return fmt.Errorf("connect to docker: %w", err)
+	case err != nil:
+		log.Warn("Docker unreachable; lab engine and image checks disabled", zap.Error(err))
+	default:
+		labImages = labRuntime
+	}
+
 	// The level builder: administrators create levels, their questions,
 	// lab images and downloadable files.
 	if err := os.MkdirAll(cfg.FilesDir, 0o750); err != nil {
@@ -130,7 +151,7 @@ func run() error {
 		database.NewLevelRepository(db),
 		assessmentRepository,
 		log,
-		levels.Config{AnswerKey: []byte(cfg.AnswerKey), FilesDir: cfg.FilesDir},
+		levels.Config{AnswerKey: []byte(cfg.AnswerKey), FilesDir: cfg.FilesDir, Images: labImages},
 	)
 	if err != nil {
 		return fmt.Errorf("initialize level builder: %w", err)
@@ -179,23 +200,8 @@ func run() error {
 		log.Info("background jobs stopped")
 	}()
 
-	// The lab engine starts and removes students' lab containers, so the API
-	// must run on the Docker host. Production refuses to start without
-	// Docker; development continues without labs, since most work there
-	// needs no containers.
-	//
-	// A removed lab's output is kept in the lab log directory for a while.
-	labLogs := labs.NewLogStore(cfg.LabLogDir, time.Duration(cfg.LabLogRetentionDays)*24*time.Hour, log)
-	dockerContext, cancelDocker := context.WithTimeout(context.Background(), 10*time.Second)
-	labRuntime, err := docker.New(dockerContext, labLogs, log)
-	cancelDocker()
-	switch {
-	case err != nil && cfg.AppEnv == "production":
-		log.Error("Docker connection failed", zap.Error(err))
-		return fmt.Errorf("connect to docker: %w", err)
-	case err != nil:
-		log.Warn("Docker unreachable; lab engine disabled", zap.Error(err))
-	default:
+	// The lab engine starts and removes students' lab containers.
+	if labRuntime != nil {
 		labEngine := labs.NewEngine(labRepository, labRuntime, log, labs.EngineConfig{})
 		labsDone := make(chan struct{})
 		go func() {

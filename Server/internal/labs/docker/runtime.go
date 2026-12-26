@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
@@ -180,6 +182,39 @@ func (r *Runtime) saveLogs(ctx context.Context, name string) error {
 		_, err := stdcopy.StdCopy(w, w, output)
 		return err
 	})
+}
+
+// Images returns the name of every tagged image on the host, sorted.
+func (r *Runtime) Images(ctx context.Context) ([]string, error) {
+	list, err := r.cli.ImageList(ctx, image.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list images: %w", err)
+	}
+	names := []string{}
+	for _, summary := range list {
+		for _, tag := range summary.RepoTags {
+			// Replaced builds stay behind as "<none>:<none>".
+			if !strings.Contains(tag, "<none>") {
+				names = append(names, tag)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
+}
+
+// HasImage reports whether a container could be created from name now.
+// Creating one never pulls, so the image must already be on the host.
+func (r *Runtime) HasImage(ctx context.Context, name string) (bool, error) {
+	_, err := r.cli.ImageInspect(ctx, name)
+	switch {
+	case err == nil:
+		return true, nil
+	case cerrdefs.IsNotFound(err), cerrdefs.IsInvalidArgument(err):
+		return false, nil // no such image, or not a name Docker accepts
+	default:
+		return false, fmt.Errorf("inspect image %s: %w", name, err)
+	}
 }
 
 // Managed returns every container carrying the platform label, running or

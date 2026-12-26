@@ -22,6 +22,7 @@ A user has one role and cannot open the other role's pages. There is no separate
 - **Built levels** deal a set number of random scenario questions. The pass mark is a percentage of the marks dealt.
 - An answer is right or wrong; matching ignores case and surrounding spaces. Submissions are limited to 20 per minute per attempt.
 - A student who does not pass, or whose attempt is revoked, waits 24 hours before retaking the level.
+- A question's lab image must already be on the server. This is checked when the question is saved and again when the level is published.
 - A built level can be edited only as a draft. Once a student has been admitted to it or taken it, it can no longer be unpublished or deleted.
 
 ### Student status

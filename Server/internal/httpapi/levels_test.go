@@ -75,6 +75,8 @@ func TestLevelRoutesAreForAdministrators(t *testing.T) {
 		{"no session", http.MethodGet, "/api/v1/admin/levels", nil, "", "", http.StatusUnauthorized},
 		{"student lists", http.MethodGet, "/api/v1/admin/levels", student, "", "", http.StatusForbidden},
 		{"student creates", http.MethodPost, "/api/v1/admin/levels", student, testFrontendURL, `{}`, http.StatusForbidden},
+		{"student lists images", http.MethodGet, "/api/v1/admin/lab-images", student, "", "", http.StatusForbidden},
+		{"admin lists images", http.MethodGet, "/api/v1/admin/lab-images", admin, "", "", http.StatusOK},
 		{"admin lists", http.MethodGet, "/api/v1/admin/levels", admin, "", "", http.StatusOK},
 		{"admin reads", http.MethodGet, "/api/v1/admin/levels/2", admin, "", "", http.StatusOK},
 		{"unknown level", http.MethodGet, "/api/v1/admin/levels/3", admin, "", "", http.StatusNotFound},

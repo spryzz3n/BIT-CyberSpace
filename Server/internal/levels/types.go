@@ -34,6 +34,9 @@ var (
 	ErrNotReady = errors.New("level is not ready to publish")
 	// ErrTooLarge means an uploaded file exceeds the size limit.
 	ErrTooLarge = errors.New("file too large")
+	// ErrImagesUnavailable means Docker did not answer, so a lab image
+	// could not be checked.
+	ErrImagesUnavailable = errors.New("lab images could not be checked")
 )
 
 // Level statuses.
@@ -151,6 +154,19 @@ type Repository interface {
 	// DeleteFile returns the file's stored name.
 	DeleteFile(ctx context.Context, levelID, questionID, fileID uint64) (string, error)
 	File(ctx context.Context, levelID, questionID, fileID uint64) (File, error)
+}
+
+// ImageList is the lab images an administrator can choose from. Available is
+// false when the API runs without Docker, where names cannot be checked.
+type ImageList struct {
+	Available bool     `json:"available"`
+	Images    []string `json:"images"`
+}
+
+// Images tells which Docker images are on the lab host.
+type Images interface {
+	Images(ctx context.Context) ([]string, error)
+	HasImage(ctx context.Context, name string) (bool, error)
 }
 
 // Auditor records administrator actions.

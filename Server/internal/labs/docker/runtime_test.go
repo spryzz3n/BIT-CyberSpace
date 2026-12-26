@@ -94,6 +94,27 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.calls = append(d.calls, "remove")
 		w.WriteHeader(http.StatusNoContent)
 
+	case r.Method == http.MethodGet && path == "/images/json":
+		_, _ = w.Write([]byte(`[
+			{"Id":"sha256:1","RepoTags":["web:v2","registry:5000/team/web:v1"]},
+			{"Id":"sha256:2","RepoTags":["<none>:<none>"]},
+			{"Id":"sha256:3","RepoTags":null},
+			{"Id":"sha256:4","RepoTags":["juice-shop:latest"]}
+		]`))
+
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/images/"):
+		switch strings.TrimSuffix(strings.TrimPrefix(path, "/images/"), "/json") {
+		case "registry:5000/team/web:v1":
+			_, _ = w.Write([]byte(`{"Id":"sha256:1"}`))
+		case "bad//name":
+			http.Error(w, `{"message":"invalid reference format"}`, http.StatusBadRequest)
+		case "broken":
+			http.Error(w, `{"message":"storage failure"}`, http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"No such image"}`))
+		}
+
 	case r.Method == http.MethodGet && path == "/containers/json":
 		if !strings.Contains(r.URL.Query().Get("filters"), "cyberspace.managed=true") {
 			http.Error(w, `{"message":"expected the platform label filter"}`, http.StatusBadRequest)
@@ -279,5 +300,34 @@ func TestManagedListsLabelledContainers(t *testing.T) {
 	}
 	if len(managed) != 1 || managed["cyberspace-lab-7"] != 7 {
 		t.Fatalf("Managed() = %v; want only the well-formed container", managed)
+	}
+}
+
+func TestImagesListsTaggedImages(t *testing.T) {
+	runtime := newTestRuntime(t, &fakeDaemon{}, &fakeLogs{})
+	got, err := runtime.Images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "juice-shop:latest registry:5000/team/web:v1 web:v2"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("Images() = %q; want %q", got, want)
+	}
+}
+
+func TestHasImage(t *testing.T) {
+	runtime := newTestRuntime(t, &fakeDaemon{}, &fakeLogs{})
+	for name, want := range map[string]bool{
+		"registry:5000/team/web:v1": true,
+		"missing:v1":                false,
+		"bad//name":                 false,
+	} {
+		if got, err := runtime.HasImage(context.Background(), name); err != nil || got != want {
+			t.Errorf("HasImage(%q) = %v, %v; want %v", name, got, err, want)
+		}
+	}
+	// A Docker fault is not the same as a missing image.
+	if _, err := runtime.HasImage(context.Background(), "broken"); err == nil {
+		t.Error("HasImage() hid a Docker error")
 	}
 }

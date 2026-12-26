@@ -44,6 +44,13 @@ export interface Level {
   questions?: LevelQuestion[]
 }
 
+// The lab images on the server. available is false when the API runs without
+// Docker, where names cannot be checked.
+export interface LabImages {
+  available: boolean
+  images: string[]
+}
+
 export interface LevelInput {
   name: string
   title: string

@@ -127,13 +127,13 @@ auth.NewGoogleLogin()
   EXT OIDC discovery against accounts.google.com (startup fails if unreachable)
 assessments.NewService(AssessmentRepository, LabRepository)
   ! answer key shorter than 32 bytes → refuse to start
+docker.New() → levels.NewService, users.NewService
+  EXT Ping Docker daemon
+  ! production: fail if unreachable · development: no labs, image names not checked
 httpapi.NewRouter(app)   registers routes + middleware
 go jobs.NewLoginFlowCleanup(...).Run()   every 1 h
 go assessmentService.RunExpiry(ctx, 5s)   every 5 s
-docker.New()
-  EXT Ping Docker daemon
-  ! production: fail if unreachable · development: run without labs
-  labs.NewEngine(...).Run()   4 workers + sweep loop
+labs.NewEngine(...).Run()   4 workers + sweep loop, if Docker answered
 httpServer.ListenAndServe()   until SIGINT / SIGTERM, then graceful shutdown` },
     { title:'Middleware chain', route:'every request', file:'internal/httpapi/router.go', open:true, tree:`
 gin.Recovery() → InitCORS(allowedOrigins)

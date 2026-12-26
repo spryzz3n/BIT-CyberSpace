@@ -6,9 +6,9 @@ Last reviewed: 2026-12-23
 
 ## Now: lab images from the level builder
 
-Today an administrator types the name of a Docker image that someone has already built on the server. A wrong name is noticed only when a student's lab fails to start.
+An administrator picks a Docker image that someone has already built on the server. Building one still needs access to the server itself.
 
-The question form will offer three choices:
+The question form will offer three choices (the first two work today):
 
 - **No lab**
 - **Use an image on the server:** pick it from a list or type its name.
@@ -16,8 +16,8 @@ The question form will offer three choices:
 
 ### Step 1: existing images
 
-- [ ] List the images on the server, and check that a typed name exists
-- [ ] Refuse to publish a level whose images are missing
+- [x] List the images on the server, and check that a typed name exists
+- [x] Refuse to publish a level whose images are missing
 - [ ] Choose one of the lab networks already set up on the server; each student's address is still assigned automatically
 - [ ] Optional ports, shown to students next to the lab's address
 

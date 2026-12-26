@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { apiCalls, mockApi } from '../../test/api'
+import { apiCalls, mockApi, reply } from '../../test/api'
 import { renderApp, setSession } from '../../test/renderApp'
 
 const draft = (patch: Record<string, unknown> = {}) => ({
@@ -39,6 +39,7 @@ describe('level builder', () => {
   it('adds a question with its image and weighted answers', async () => {
     const user = userEvent.setup()
     mockApi('GET', '/api/v1/admin/levels/2', draft())
+    mockApi('GET', '/api/v1/admin/lab-images', { available: true, images: ['juice-shop:latest', 'scenario2-web:latest'] })
     mockApi('POST', '/api/v1/admin/levels/2/questions', draft({ questionCount: 1, questions: [question(1, 30, 'scenario2-web')] }))
     renderApp('/admin/levels/2')
 
@@ -47,7 +48,16 @@ describe('level builder', () => {
     await user.click(screen.getByRole('button', { name: /Add question/ }))
     const form = screen.getByRole('dialog')
     await user.type(within(form).getByLabelText(/^Question/), 'Log in as admin.')
-    await user.type(within(form).getByLabelText(/Docker image/), 'scenario2-web')
+    // No lab is the default; choosing one asks for an image on the server.
+    expect(within(form).getByLabelText('No lab')).toBeChecked()
+    expect(within(form).queryByLabelText(/Docker image/)).not.toBeInTheDocument()
+    await user.click(within(form).getByLabelText('Use an image on the server'))
+    const image = within(form).getByLabelText(/Docker image/)
+    expect(await within(form).findByText('2 image(s) on the server.')).toBeInTheDocument()
+    await user.type(image, 'scenario2-we')
+    expect(within(form).getByRole('status')).toHaveTextContent('No image with this name')
+    await user.type(image, 'b')
+    expect(within(form).getByRole('status')).toHaveTextContent('This image is on the server.')
     await user.type(within(form).getByLabelText(/Expected answer/), 'FLAG{{web}')
     await user.click(within(form).getByRole('button', { name: /Add answer/ }))
     const prompts = within(form).getAllByLabelText(/prompt$/)
@@ -68,6 +78,45 @@ describe('level builder', () => {
         { prompt: 'Database name', answer: 'shop', marks: 20 },
       ],
     })
+  })
+
+  it('keeps the form open when the server refuses the image', async () => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/levels/2', draft({ questions: [question(1, 30, 'old-web:v1')] }))
+    mockApi('GET', '/api/v1/admin/lab-images', { available: true, images: ['scenario2-web:latest'] })
+    mockApi('PUT', '/api/v1/admin/levels/2/questions/1',
+      reply(400, { code: 'invalid_input', message: 'the image old-web:v1 is not on the server.' }))
+    renderApp('/admin/levels/2')
+
+    await user.click(await screen.findByRole('button', { name: 'Edit q-01' }))
+    const form = screen.getByRole('dialog')
+    expect(within(form).getByLabelText('Use an image on the server')).toBeChecked()
+    expect(await within(form).findByText('No image with this name is on the server.')).toBeInTheDocument()
+    await user.click(within(form).getByRole('button', { name: 'Save question' }))
+    expect(await screen.findByText('the image old-web:v1 is not on the server.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    // Choosing no lab clears the image.
+    mockApi('PUT', '/api/v1/admin/levels/2/questions/1', draft({ questions: [question(1, 30)] }))
+    await user.click(within(form).getByLabelText('No lab'))
+    await user.click(within(form).getByRole('button', { name: 'Save question' }))
+    expect(await screen.findByText('Question saved.')).toBeInTheDocument()
+    expect(apiCalls('PUT').at(-1)?.body).toMatchObject({ image: '' })
+  })
+
+  it.each([
+    ['Docker is not connected', { available: false, images: [] }, /cannot be checked/],
+    ['the list fails to load', reply(503, { code: 'images_unavailable', message: 'Docker did not answer.' }), /Docker did not answer. You can still type a name/],
+  ])('still accepts a typed name when %s', async (_, response, status) => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/levels/2', draft())
+    mockApi('GET', '/api/v1/admin/lab-images', response)
+    renderApp('/admin/levels/2')
+    await user.click(await screen.findByRole('button', { name: /Add question/ }))
+    const form = screen.getByRole('dialog')
+    await user.click(within(form).getByLabelText('Use an image on the server'))
+    expect(await within(form).findByText(status)).toBeInTheDocument()
+    expect(within(form).getByLabelText(/Docker image/)).toBeEnabled()
   })
 
   it('locks a published level and offers unpublishing until it is used', async () => {

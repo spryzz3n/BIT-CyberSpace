@@ -128,6 +128,7 @@ func TestLevelErrorResponses(t *testing.T) {
 		{levels.ErrReadOnly, http.StatusConflict, "level_read_only"},
 		{levels.ErrInUse, http.StatusConflict, "level_in_use"},
 		{fmt.Errorf("%w: add 2 more questions", levels.ErrNotReady), http.StatusConflict, "level_not_ready"},
+		{levels.ErrImagesUnavailable, http.StatusServiceUnavailable, "images_unavailable"},
 		{errInternal, http.StatusInternalServerError, "internal_error"},
 	} {
 		t.Run(tt.err.Error(), func(t *testing.T) {

@@ -42,6 +42,9 @@ const (
 	maxImageLength      = 160 // lab_templates.slug
 	maxFileNameLength   = 255
 	defaultMaxFileBytes = 100 << 20
+	// imageCheckTimeout bounds asking Docker about images, so a stuck
+	// daemon does not hold up the administrator's request.
+	imageCheckTimeout = 10 * time.Second
 )
 
 // imagePattern admits Docker image references ("scenario2",
@@ -57,6 +60,9 @@ type Config struct {
 	FilesDir string
 	// MaxFileBytes bounds one upload; zero means 100 MiB.
 	MaxFileBytes int64
+	// Images looks up lab images. It is nil when the API runs without
+	// Docker (development only); image names are then not checked.
+	Images Images
 }
 
 // Service applies the level builder's rules over storage.
@@ -142,7 +148,10 @@ func (s *Service) Delete(ctx context.Context, actor assessments.Actor, levelID u
 }
 
 func (s *Service) Publish(ctx context.Context, actor assessments.Actor, levelID uint64) error {
-	err := s.repo.Publish(ctx, levelID, s.now())
+	err := s.checkLevelImages(ctx, levelID)
+	if err == nil {
+		err = s.repo.Publish(ctx, levelID, s.now())
+	}
 	s.audit(ctx, actor, "level.publish", levelID, nil, err)
 	return err
 }
@@ -157,6 +166,9 @@ func (s *Service) Unpublish(ctx context.Context, actor assessments.Actor, levelI
 
 func (s *Service) CreateQuestion(ctx context.Context, actor assessments.Actor, levelID uint64, in QuestionInput) (uint64, error) {
 	in, err := s.cleanQuestion(in)
+	if err == nil {
+		err = s.checkImage(ctx, in.Image)
+	}
 	var id uint64
 	if err == nil {
 		id, err = s.repo.CreateQuestion(ctx, actor.UserID, levelID, in)
@@ -167,6 +179,9 @@ func (s *Service) CreateQuestion(ctx context.Context, actor assessments.Actor, l
 
 func (s *Service) UpdateQuestion(ctx context.Context, actor assessments.Actor, levelID, questionID uint64, in QuestionInput) error {
 	in, err := s.cleanQuestion(in)
+	if err == nil {
+		err = s.checkImage(ctx, in.Image)
+	}
 	if err == nil {
 		err = s.repo.UpdateQuestion(ctx, actor.UserID, levelID, questionID, in)
 	}
@@ -181,6 +196,95 @@ func (s *Service) DeleteQuestion(ctx context.Context, actor assessments.Actor, l
 	}
 	s.audit(ctx, actor, "question.delete", levelID, map[string]uint64{"questionId": questionID}, err)
 	return err
+}
+
+// ---- Lab images ------------------------------------------------------------
+
+// Images lists the images on the lab host for the question form.
+func (s *Service) Images(ctx context.Context) (ImageList, error) {
+	if s.cfg.Images == nil {
+		return ImageList{Images: []string{}}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, imageCheckTimeout)
+	defer cancel()
+	names, err := s.cfg.Images.Images(ctx)
+	if err != nil {
+		return ImageList{}, s.imagesUnavailable(err)
+	}
+	return ImageList{Available: true, Images: names}, nil
+}
+
+// checkImage refuses an image that is not on the lab host. Labs never pull
+// images, so a wrong name would otherwise surface only when a student's lab
+// fails to start.
+func (s *Service) checkImage(ctx context.Context, image string) error {
+	missing, err := s.missingImages(ctx, image)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		return invalid("the image %s is not on the server. Check the name, or build it there first.", image)
+	}
+	return nil
+}
+
+// checkLevelImages checks a draft's images again before it is published: one
+// may have been deleted since its question was saved. Levels that cannot be
+// published anyway are left to the repository to refuse.
+func (s *Service) checkLevelImages(ctx context.Context, levelID uint64) error {
+	if s.cfg.Images == nil {
+		return nil
+	}
+	level, err := s.repo.Get(ctx, levelID)
+	if err != nil {
+		return err
+	}
+	if !level.Built || level.Status != StatusDraft {
+		return nil
+	}
+	images := make([]string, 0, len(level.Questions))
+	for _, q := range level.Questions {
+		images = append(images, q.Image)
+	}
+	missing, err := s.missingImages(ctx, images...)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: these lab images are not on the server: %s", ErrNotReady, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// missingImages returns the named images that are not on the lab host, each
+// once. Empty names, questions without a lab, are skipped.
+func (s *Service) missingImages(ctx context.Context, images ...string) ([]string, error) {
+	if s.cfg.Images == nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, imageCheckTimeout)
+	defer cancel()
+	var missing []string
+	checked := map[string]bool{"": true}
+	for _, image := range images {
+		if checked[image] {
+			continue
+		}
+		checked[image] = true
+		found, err := s.cfg.Images.HasImage(ctx, image)
+		if err != nil {
+			return nil, s.imagesUnavailable(err)
+		}
+		if !found {
+			missing = append(missing, image)
+		}
+	}
+	return missing, nil
+}
+
+func (s *Service) imagesUnavailable(err error) error {
+	s.logger.Error("Checking lab images failed", zap.Error(err))
+	return ErrImagesUnavailable
 }
 
 // ---- Files -----------------------------------------------------------------
@@ -457,6 +561,8 @@ func Message(err error) string {
 		return "Students have already taken or been admitted to this level, so it can no longer be changed this way."
 	case errors.Is(err, ErrTooLarge):
 		return "The file is too large."
+	case errors.Is(err, ErrImagesUnavailable):
+		return "Docker did not answer, so lab images could not be checked. Try again in a moment."
 	case errors.Is(err, ErrNotReady), errors.Is(err, ErrInvalidInput):
 		msg := err.Error()
 		for _, prefix := range []string{ErrNotReady.Error() + ": ", ErrInvalidInput.Error() + ": "} {
