@@ -22,6 +22,8 @@ type levelHandler struct {
 }
 
 func registerLevelRoutes(protected *gin.RouterGroup, handler *levelHandler) {
+	protected.GET("/admin/lab-images", requireRole("admin"), handler.images)
+
 	admin := protected.Group("/admin/levels", requireRole("admin"))
 	admin.GET("", handler.list)
 	admin.POST("", handler.create)
@@ -41,6 +43,11 @@ func registerLevelRoutes(protected *gin.RouterGroup, handler *levelHandler) {
 func (h *levelHandler) list(c *gin.Context) {
 	list, err := h.service.List(c.Request.Context())
 	h.respond(c, gin.H{"levels": list}, err)
+}
+
+func (h *levelHandler) images(c *gin.Context) {
+	list, err := h.service.Images(c.Request.Context())
+	h.respond(c, list, err)
 }
 
 func (h *levelHandler) get(c *gin.Context) {
@@ -279,6 +286,8 @@ func (h *levelHandler) fail(c *gin.Context, err error) {
 		status, code = http.StatusConflict, "level_in_use"
 	case errors.Is(err, levels.ErrNotReady):
 		status, code = http.StatusConflict, "level_not_ready"
+	case errors.Is(err, levels.ErrImagesUnavailable):
+		status, code = http.StatusServiceUnavailable, "images_unavailable"
 	case errors.Is(err, levels.ErrTooLarge), errors.As(err, &tooLarge):
 		status, code = http.StatusRequestEntityTooLarge, "file_too_large"
 		err = levels.ErrTooLarge

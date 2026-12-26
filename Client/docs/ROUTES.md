@@ -35,7 +35,7 @@ In production, `/api/v1/student/` is reachable only from the lab network. Elsewh
 | `/admin` | Redirect to `/admin/monitoring` | None |
 | `/admin/monitoring` | Test portal, live attempts and results | `GET /admin/lobby`, `POST /admin/lobby/attendance`, `DELETE /admin/lobby/attendance/:studentId`, `POST /admin/lobby/start`, `GET /admin/attempts`, `GET /admin/attempts/:id`, `POST …/end`, `POST …/revoke`, `POST …/questions/:questionId/lab/restart` |
 | `/admin/levels` | List and create levels | `GET /admin/levels`, `POST /admin/levels` |
-| `/admin/levels/:levelId` | Edit a draft level, its questions and files; publish or unpublish | `GET`, `PUT` and `DELETE /admin/levels/:id`, `POST …/publish`, `POST …/unpublish`, and the `…/questions` and `…/files` routes |
+| `/admin/levels/:levelId` | Edit a draft level, its questions and files; publish or unpublish | `GET`, `PUT` and `DELETE /admin/levels/:id`, `POST …/publish`, `POST …/unpublish`, the `…/questions` and `…/files` routes, and `GET /admin/lab-images` |
 | `/admin/assessments` | Question bank: published questions, read-only | `GET /admin/question-bank` |
 | `/admin/students` | Search records and import an `.xlsx` list | `GET /admin/students`, `POST /admin/students/import` |
 | `/admin/administrators` | List and add administrators | `GET /admin/admins`, `POST /admin/admins` |

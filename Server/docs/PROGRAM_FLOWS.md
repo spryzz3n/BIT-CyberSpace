@@ -48,12 +48,13 @@ MySQL            (+ Docker daemon, driven only by internal/labs/engine.go)
 | 3 | `database.NewMySQL()` | Opens the MySQL pool |
 | 4 | `app.New()` | Dependency container (`App{Config, DB, Logger, Auth, Assessments, Levels, Users}`) |
 | 5 | `auth.NewGoogleLogin()` | **EXT** OIDC discovery against `accounts.google.com`. Startup fails if Google is unreachable |
-| 6 | `assessments.NewService(AssessmentRepository, LabRepository, …)` | Fails if the answer key is shorter than 32 bytes. `levels.NewService` and `users.NewService` are built next |
-| 7 | `httpapi.NewRouter(app)` | Registers all routes and middleware |
-| 8 | goroutine `jobs.NewLoginFlowCleanup(...).Run()` | Every **1 h**: deletes expired login flows |
-| 9 | goroutine `assessmentService.RunExpiry(ctx, 5s)` | Every **5 s**: scores attempts whose time is up |
-| 10 | `docker.New()` → `labs.NewEngine(...).Run()` | **EXT** pings Docker. If it answers, starts 4 job workers and a sweep loop. Production refuses to start without Docker. Development runs without labs (they stay `queued`) |
-| 11 | `httpServer.ListenAndServe()` | Serves requests until SIGINT/SIGTERM, then shuts down cleanly |
+| 6 | `assessments.NewService(AssessmentRepository, LabRepository, …)` | Fails if the answer key is shorter than 32 bytes. |
+| 7 | `docker.New()` → `levels.NewService`, `users.NewService` | **EXT** pings Docker. Production refuses to start without it. Development runs on: labs stay `queued` and image names are not checked |
+| 8 | `httpapi.NewRouter(app)` | Registers all routes and middleware |
+| 9 | goroutine `jobs.NewLoginFlowCleanup(...).Run()` | Every **1 h**: deletes expired login flows |
+| 10 | goroutine `assessmentService.RunExpiry(ctx, 5s)` | Every **5 s**: scores attempts whose time is up |
+| 11 | `labs.NewEngine(...).Run()` | If Docker answered in step 7, starts 4 job workers and a sweep loop |
+| 12 | `httpServer.ListenAndServe()` | Serves requests until SIGINT/SIGTERM, then shuts down cleanly |
 
 ### Middleware chain (`internal/httpapi/router.go`)
 
