@@ -34,7 +34,7 @@ var tables = []string{
 	"audit_logs", "attempt_events", "attempt_question_results", "question_submissions",
 	"attempt_questions", "attempts", "assessment_access_grants",
 	"answer_validators", "assessment_questions", "assessment_versions", "assessments", "levels",
-	"lab_template_versions", "lab_templates",
+	"lab_template_versions", "lab_templates", "lab_image_builds",
 	"student_profiles", "auth_sessions", "oauth_login_flows", "users",
 }
 

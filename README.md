@@ -19,7 +19,8 @@ A college platform for cybersecurity learning and supervised, hands-on assessmen
 
 **For administrators**
 
-- Level builder with questions, marks, lab images and downloadable files
+- Level builder with questions, marks and downloadable files
+- Lab images picked from the server, or built there from an uploaded `.zip`
 - Attendance, test start, and live monitoring of every attempt
 - Bulk student import and administrator accounts
 - An audit log of administrator actions
@@ -150,7 +151,7 @@ GitHub Actions runs all of this, database tests included, on every pull request.
 | --- | --- |
 | [`Client/`](Client/README.md) | Web client |
 | `Server/cmd/` | The API, the database migrator and the question importer |
-| `Server/internal/` | Sign-in, assessments, levels, labs, accounts and storage |
+| `Server/internal/` | Sign-in, assessments, levels, labs, image builds, accounts and storage |
 | `Server/migrations/` | Database schema |
 | [`deploy/`](deploy/README.md) | Production setup with nginx and systemd |
 

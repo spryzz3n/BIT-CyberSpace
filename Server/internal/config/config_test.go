@@ -26,6 +26,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	if cfg.ServerPort != 8080 {
 		t.Errorf("ServerPort = %d, want %d", cfg.ServerPort, 8080)
 	}
+	if cfg.LabBuildDir != "storage/lab-builds" {
+		t.Errorf("LabBuildDir = %q, want storage/lab-builds", cfg.LabBuildDir)
+	}
 	if cfg.LabLogDir != "storage/lab-logs" || cfg.LabLogRetentionDays != 30 {
 		t.Errorf("lab logs = %q for %d days, want storage/lab-logs for 30", cfg.LabLogDir, cfg.LabLogRetentionDays)
 	}
@@ -37,6 +40,7 @@ func TestLoadUsesEnvironmentOverrides(t *testing.T) {
 	t.Setenv("SERVER_HOST", "127.0.0.1")
 	t.Setenv("SERVER_PORT", "9090")
 	t.Setenv("LAB_LOG_DIR", "/var/lab-logs")
+	t.Setenv("LAB_BUILD_DIR", "/var/lab-builds")
 	t.Setenv("LAB_LOG_RETENTION_DAYS", "90")
 	t.Setenv(
 		"CORS_ORIGIN_ALLOWED",
@@ -56,6 +60,9 @@ func TestLoadUsesEnvironmentOverrides(t *testing.T) {
 	}
 	if cfg.ServerPort != 9090 {
 		t.Errorf("ServerPort = %d, want %d", cfg.ServerPort, 9090)
+	}
+	if cfg.LabBuildDir != "/var/lab-builds" {
+		t.Errorf("LabBuildDir = %q, want /var/lab-builds", cfg.LabBuildDir)
 	}
 	if cfg.LabLogDir != "/var/lab-logs" || cfg.LabLogRetentionDays != 90 {
 		t.Errorf("lab logs = %q for %d days, want /var/lab-logs for 90", cfg.LabLogDir, cfg.LabLogRetentionDays)
@@ -193,6 +200,7 @@ func setBaseEnvironment(t *testing.T) {
 		"ANSWER_HMAC_KEY":        strings.Repeat("k", 32),
 		"PCAP_DIR":               "",
 		"LAB_LOG_DIR":            "",
+		"LAB_BUILD_DIR":          "",
 		"LAB_LOG_RETENTION_DAYS": "",
 	}
 

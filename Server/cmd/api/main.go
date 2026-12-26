@@ -15,6 +15,7 @@ import (
 	"github.com/G6kco/CyberSpace/internal/app"
 	"github.com/G6kco/CyberSpace/internal/assessments"
 	"github.com/G6kco/CyberSpace/internal/auth"
+	"github.com/G6kco/CyberSpace/internal/builds"
 	"github.com/G6kco/CyberSpace/internal/config"
 	"github.com/G6kco/CyberSpace/internal/database"
 	"github.com/G6kco/CyberSpace/internal/httpapi"
@@ -130,16 +131,18 @@ func run() error {
 	dockerContext, cancelDocker := context.WithTimeout(context.Background(), 10*time.Second)
 	labRuntime, err := docker.New(dockerContext, labLogs, log)
 	cancelDocker()
-	// Stays a nil interface without Docker, which turns image checks off.
+	// These stay nil interfaces without Docker, which turns image checks and
+	// builds off.
 	var labImages levels.Images
+	var imageBuilder builds.Builder
 	switch {
 	case err != nil && cfg.AppEnv == "production":
 		log.Error("Docker connection failed", zap.Error(err))
 		return fmt.Errorf("connect to docker: %w", err)
 	case err != nil:
-		log.Warn("Docker unreachable; lab engine and image checks disabled", zap.Error(err))
+		log.Warn("Docker unreachable; lab engine, image checks and builds disabled", zap.Error(err))
 	default:
-		labImages = labRuntime
+		labImages, imageBuilder = labRuntime, labRuntime
 	}
 
 	// The level builder: administrators create levels, their questions,
@@ -157,6 +160,19 @@ func run() error {
 		return fmt.Errorf("initialize level builder: %w", err)
 	}
 	application.Levels = levelService
+
+	// Lab images built from archives administrators upload.
+	buildService, err := builds.NewService(
+		database.NewBuildRepository(db),
+		imageBuilder,
+		assessmentRepository,
+		log,
+		builds.Config{Dir: cfg.LabBuildDir},
+	)
+	if err != nil {
+		return fmt.Errorf("initialize image builds: %w", err)
+	}
+	application.Builds = buildService
 
 	// Accounts: students uploaded in bulk, administrators added one by one.
 	userService, err := users.NewService(
@@ -213,12 +229,18 @@ func run() error {
 			defer close(labLogsDone)
 			labLogs.Run(jobsContext, time.Hour)
 		}()
+		buildsDone := make(chan struct{})
+		go func() {
+			defer close(buildsDone)
+			buildService.Run(jobsContext)
+		}()
 		// Registered after the jobs' defer, so it runs first: the engine
 		// finishes its in-flight job before the shared context is waited on.
 		defer func() {
 			stopJobs()
 			<-labsDone
 			<-labLogsDone
+			<-buildsDone
 			_ = labRuntime.Close()
 			log.Info("lab engine stopped")
 		}()

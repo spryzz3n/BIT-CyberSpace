@@ -111,6 +111,32 @@ A lab that printed nothing has no file. If a log could not be saved, the API
 logs `Saving lab log failed` and removes the lab anyway. To keep logs for longer,
 set `LAB_LOG_RETENTION_DAYS` in `/etc/cyberspace/api.env` and restart the API.
 
+## Lab images
+
+Administrators build lab images from a question's form: **Build a new image**,
+then a `.zip` with a `Dockerfile` and its files. The image is named
+`cyberspace/<name>:<build number>`.
+
+- Builds run one at a time, with 2 GB of memory, two CPUs and 15 minutes. A
+  build does not start while a test is in progress.
+- The server must reach Docker Hub, or already have the base image
+  (`docker pull ubuntu:24.04`).
+- A Dockerfile's commands run as root inside a build container that can use the
+  network. Give administrator accounts only to people trusted with that.
+- BuildKit-only syntax, such as `RUN --mount`, does not work: BuildKit ignores
+  the memory and CPU limits.
+- Start scripts must have Unix (LF) line endings.
+- Uploads wait in `storage/lab-builds/` and are deleted once built. A failed
+  build keeps its upload for a retry until the build is deleted.
+
+Failed builds can leave unnamed layers behind. Check the disk now and then, and
+remove them when no build is running:
+
+```bash
+df -h /var/lib/docker
+sudo docker image prune
+```
+
 ## Checking it
 
 ```bash
