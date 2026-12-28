@@ -190,6 +190,12 @@ func (r *AuthRepository) FindOrBindUser(
 	return user, nil
 }
 
+func (r *AuthRepository) SetPicture(ctx context.Context, userID uint64, picture string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE users SET avatar_url = NULLIF(?, '') WHERE id = ?`, picture, userID)
+	return err
+}
+
 func (r *AuthRepository) CreateSession(
 	ctx context.Context,
 	userID uint64,
@@ -217,7 +223,7 @@ func (r *AuthRepository) ResolveSession(
 
 	err := r.db.QueryRowContext(ctx,
 		`SELECT u.id, u.public_id, u.display_name,
-               u.email, u.role
+               u.email, u.role, COALESCE(u.avatar_url, '')
         FROM auth_sessions AS s
         JOIN users AS u ON u.id = s.user_id
         WHERE s.token_hash = ?
@@ -231,6 +237,7 @@ func (r *AuthRepository) ResolveSession(
 		&user.Name,
 		&user.Email,
 		&user.Role,
+		&user.Picture,
 	)
 
 	if errors.Is(err, sql.ErrNoRows) {

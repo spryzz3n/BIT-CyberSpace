@@ -598,3 +598,38 @@ func TestSignOut(t *testing.T) {
 		}
 	})
 }
+
+func TestCompleteStoresTheGooglePicture(t *testing.T) {
+	const animated = "https://lh3.googleusercontent.com/a/ACg8ocK=s96-c"
+	f := newFixture(t)
+	for _, test := range []struct {
+		claim any
+		want  string
+	}{
+		{animated, animated},
+		{"https://lh3.googleusercontent.com/a/\u00e9", "https://lh3.googleusercontent.com/a/%C3%A9"},
+		{"http://lh3.googleusercontent.com/a", ""},
+		{"https://evil.example/a.gif", ""},
+		{"https://googleusercontent.com.evil.example/a", ""},
+		{"https://x@lh3.googleusercontent.com/a", ""},
+		{"javascript:alert(1)", ""},
+		{"https://lh3.googleusercontent.com/" + strings.Repeat("a", 2048), ""},
+		{nil, ""},
+	} {
+		account := f.account()
+		account.Mutate = func(claims map[string]any) {
+			if test.claim != nil {
+				claims["picture"] = test.claim
+			}
+		}
+		state, browserSecret, code := f.callback(t, account)
+		token, err := f.login.Complete(f.ctx, state, browserSecret, code)
+		if err != nil {
+			t.Fatalf("Complete() with picture %v: %v", test.claim, err)
+		}
+		user, err := f.login.CurrentUser(f.ctx, token)
+		if err != nil || user.Picture != test.want {
+			t.Errorf("picture %v stored as %q, %v; want %q", test.claim, user.Picture, err, test.want)
+		}
+	}
+}

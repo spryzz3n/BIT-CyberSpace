@@ -9,6 +9,10 @@ export function setSession(role: Role | null) {
   signedIn = role ? demoUsers[role] : null
 }
 
+export function setPicture(picture: string) {
+  if (signedIn) signedIn = { ...signedIn, picture }
+}
+
 export function currentSession(): User | null {
   return signedIn
 }

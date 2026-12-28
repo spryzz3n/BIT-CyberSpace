@@ -20,6 +20,7 @@ interface ApiUser {
   name: string
   email: string
   role: Role
+  picture?: string
 }
 
 function toUser(payload: ApiUser): User {

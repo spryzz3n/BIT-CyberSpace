@@ -14,6 +14,8 @@ export interface User {
   email: string
   role: Role
   initials: string
+  // Google profile picture; absent when the account has none.
+  picture?: string
 }
 
 export interface Lesson {

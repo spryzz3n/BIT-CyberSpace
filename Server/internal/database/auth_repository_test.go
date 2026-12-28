@@ -492,3 +492,21 @@ func TestDeleteExpiredFlowsKeepsRecentAndActiveFlows(t *testing.T) {
 		t.Error("a flow inside the grace period or still active was deleted")
 	}
 }
+
+func TestSetPicture(t *testing.T) {
+	db := openTestDatabase(t)
+	repo, ctx := NewAuthRepository(db), context.Background()
+	user := insertUser(t, db, "ola@bitsathy.ac.in", "active")
+	token := sha256.Sum256([]byte("token"))
+	if err := repo.CreateSession(ctx, user.ID, token, time.Now().UTC().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, picture := range []string{"https://lh3.googleusercontent.com/a/x=s96-c", ""} {
+		if err := repo.SetPicture(ctx, user.ID, picture); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := repo.ResolveSession(ctx, token); err != nil || got.Picture != picture {
+			t.Fatalf("ResolveSession() picture = %q, %v; want %q", got.Picture, err, picture)
+		}
+	}
+}

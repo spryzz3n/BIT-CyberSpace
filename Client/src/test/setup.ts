@@ -27,8 +27,8 @@ vi.stubGlobal(
       const user = currentSession()
       if (!user) return json({ code: 'unauthenticated' }, 401)
       // The server sends no display initials; the client derives them.
-      const { id, name, email, role } = user
-      return json({ id, name, email, role }, 200)
+      const { id, name, email, role, picture } = user
+      return json({ id, name, email, role, picture }, 200)
     }
 
     if (url.endsWith('/api/v1/auth/session') && init?.method === 'DELETE') {
