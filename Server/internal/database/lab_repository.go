@@ -659,3 +659,69 @@ func truncate(s string, limit int) string {
 	}
 	return s
 }
+
+func (r *LabRepository) LabRecords(ctx context.Context, search string, limit int) ([]labs.Record, error) {
+	pattern := "%" + escapeLike(search) + "%"
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT li.id, li.attempt_id, li.status, u.display_name, u.email,
+            COALESCE(sp.register_number, ''), l.name, COALESCE(q.code, ''), ltv.yaml_spec,
+            (SELECT na.ip_address
+             FROM lab_instance_services s
+             JOIN ip_allocations ia ON ia.lab_instance_service_id = s.id
+             JOIN network_addresses na ON na.id = ia.network_address_id
+             WHERE s.lab_instance_id = li.id
+             ORDER BY ia.id DESC LIMIT 1),
+            li.created_at, li.stopped_at, COALESCE(li.failure_message, '')
+        FROM lab_instances li
+        JOIN lab_template_versions ltv ON ltv.id = li.lab_template_version_id
+        JOIN attempts t ON t.id = li.attempt_id
+        JOIN assessment_access_grants g ON g.id = t.access_grant_id
+        JOIN assessment_versions v ON v.id = g.assessment_version_id
+        JOIN assessments a ON a.id = v.assessment_id
+        JOIN levels l ON l.id = a.level_id
+        JOIN users u ON u.id = g.user_id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        LEFT JOIN assessment_questions q ON q.id = li.question_id
+        WHERE (? = '' OR u.display_name LIKE ? OR u.email LIKE ? OR sp.register_number LIKE ?)
+        ORDER BY li.active_attempt_id IS NULL, li.id DESC
+        LIMIT ?`,
+		search, pattern, pattern, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	records := []labs.Record{}
+	for rows.Next() {
+		var rec labs.Record
+		var spec string
+		var address []byte
+		var stopped sql.NullTime
+		if err := rows.Scan(&rec.ID, &rec.AttemptID, &rec.Status, &rec.Student, &rec.Email,
+			&rec.RegisterNumber, &rec.Level, &rec.QuestionCode, &spec, &address,
+			&rec.CreatedAt, &stopped, &rec.Error); err != nil {
+			return nil, err
+		}
+		// A lab that failed because its spec is broken is still listed.
+		if parsed, err := labs.ParseSpec(spec); err == nil {
+			rec.Image = parsed.Image
+		}
+		if ip, ok := netip.AddrFromSlice(address); ok {
+			rec.IP = ip.Unmap().String()
+		}
+		rec.CreatedAt = rec.CreatedAt.UTC()
+		rec.StoppedAt = timePtr(stopped)
+		records = append(records, rec)
+	}
+	return records, rows.Err()
+}
+
+func (r *LabRepository) LabStatus(ctx context.Context, instanceID uint64) (string, error) {
+	var status string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT status FROM lab_instances WHERE id = ?`, instanceID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", labs.ErrNotFound
+	}
+	return status, err
+}

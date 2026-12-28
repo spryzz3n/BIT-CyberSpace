@@ -186,6 +186,42 @@ func (r *Runtime) saveLogs(ctx context.Context, name string) error {
 	})
 }
 
+// RecentOutput writes the last lines the container printed to w.
+func (r *Runtime) RecentOutput(ctx context.Context, name string, lines int, w io.Writer) (labs.ContainerState, error) {
+	info, err := r.cli.ContainerInspect(ctx, name)
+	if cerrdefs.IsNotFound(err) {
+		return labs.ContainerState{}, labs.ErrNotFound
+	}
+	if err != nil {
+		return labs.ContainerState{}, fmt.Errorf("inspect container %s: %w", name, err)
+	}
+	output, err := r.cli.ContainerLogs(ctx, info.ID, container.LogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Timestamps: true,
+		Tail:       strconv.Itoa(lines),
+	})
+	if cerrdefs.IsNotFound(err) {
+		return labs.ContainerState{}, labs.ErrNotFound
+	}
+	if err != nil {
+		return labs.ContainerState{}, fmt.Errorf("read output of %s: %w", name, err)
+	}
+	defer output.Close()
+	if _, err := stdcopy.StdCopy(w, w, output); err != nil {
+		return labs.ContainerState{}, fmt.Errorf("read output of %s: %w", name, err)
+	}
+	var state labs.ContainerState
+	if info.State != nil {
+		// A container that has not started yet is not a stopped one.
+		state = labs.ContainerState{
+			Running:  info.State.Running || info.State.Status == container.StateCreated,
+			ExitCode: info.State.ExitCode,
+		}
+	}
+	return state, nil
+}
+
 // Images returns the name of every tagged image on the host, sorted.
 func (r *Runtime) Images(ctx context.Context) ([]string, error) {
 	list, err := r.cli.ImageList(ctx, image.ListOptions{})

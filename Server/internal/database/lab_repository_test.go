@@ -582,3 +582,49 @@ func TestEachQuestionGetsItsOwnLabAndStopEndsThemAll(t *testing.T) {
 		t.Fatalf("RequestProvision() after the lab stopped error = %v", err)
 	}
 }
+
+func TestLabRecords(t *testing.T) {
+	f := newLabFixture(t, "192.168.20.130", "192.168.20.131")
+	ctx := context.Background()
+	deadline := time.Now().UTC().Add(time.Hour)
+
+	first := f.provision(t, f.attempt(t, deadline))
+	secondAttempt := f.attempt(t, deadline)
+	second := f.provision(t, secondAttempt)
+	// The newer lab is withdrawn, so the older, active one is listed first.
+	if err := f.repo.RequestStop(ctx, secondAttempt); err != nil {
+		t.Fatal(err)
+	}
+
+	records, err := f.repo.LabRecords(ctx, "", 10)
+	if err != nil {
+		t.Fatalf("LabRecords() error = %v", err)
+	}
+	if len(records) != 2 || records[0].ID != first || records[1].ID != second {
+		t.Fatalf("records = %+v; want the active lab first", records)
+	}
+	if r := records[0]; r.Status != "queued" || r.Email != "student1@example.edu" || r.Level != "Level 1" ||
+		r.Image != "scenario1" || r.IP != "192.168.20.130" || r.StoppedAt != nil {
+		t.Fatalf("active lab = %+v", r)
+	}
+	// The address it had is still shown after its release.
+	if r := records[1]; r.Status != "stopped" || r.IP == "" || r.StoppedAt == nil {
+		t.Fatalf("stopped lab = %+v", r)
+	}
+
+	for search, want := range map[string]int{"student2@": 1, "nobody": 0, "%": 0} {
+		if got, err := f.repo.LabRecords(ctx, search, 10); err != nil || len(got) != want {
+			t.Fatalf("LabRecords(%q) = %d labs, %v; want %d", search, len(got), err, want)
+		}
+	}
+	if got, _ := f.repo.LabRecords(ctx, "", 1); len(got) != 1 {
+		t.Fatalf("LabRecords(limit 1) = %d labs", len(got))
+	}
+
+	if status, err := f.repo.LabStatus(ctx, second); err != nil || status != "stopped" {
+		t.Fatalf("LabStatus() = %q, %v", status, err)
+	}
+	if _, err := f.repo.LabStatus(ctx, 999999); !errors.Is(err, labs.ErrNotFound) {
+		t.Fatalf("LabStatus(unknown) error = %v", err)
+	}
+}

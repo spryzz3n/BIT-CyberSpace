@@ -22,6 +22,7 @@ A college platform for cybersecurity learning and supervised, hands-on assessmen
 - Level builder with questions, marks and downloadable files
 - Lab images picked from the server, or built there from an uploaded `.zip`
 - Attendance, test start, and live monitoring of every attempt
+- Live output of running labs, and saved output of finished ones
 - Bulk student import and administrator accounts
 - An audit log of administrator actions
 

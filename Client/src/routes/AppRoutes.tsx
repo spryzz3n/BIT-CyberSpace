@@ -9,6 +9,7 @@ import { AssessmentsPage } from '../pages/student/AssessmentsPage'
 import { AssessmentWorkspacePage } from '../pages/student/AssessmentWorkspacePage'
 import { LobbyPage } from '../pages/student/LobbyPage'
 import { MonitoringPage } from '../pages/admin/MonitoringPage'
+import { LabsPage } from '../pages/admin/LabsPage'
 import { StudentsPage } from '../pages/admin/StudentsPage'
 import { AdministratorsPage } from '../pages/admin/AdministratorsPage'
 import { AssessmentManagementPage } from '../pages/admin/AssessmentManagementPage'
@@ -59,6 +60,7 @@ export function AppRoutes() {
       <Route path="student/attempts/:attemptId" element={<RequireRole role="student"><AssessmentWorkspacePage /></RequireRole>} />
       <Route path="admin" element={<RequireRole role="admin"><Navigate to="/admin/monitoring" replace /></RequireRole>} />
       <Route path="admin/monitoring" element={<RequireRole role="admin"><MonitoringPage /></RequireRole>} />
+      <Route path="admin/labs" element={<RequireRole role="admin"><LabsPage /></RequireRole>} />
       <Route path="admin/assessments" element={<RequireRole role="admin"><AssessmentManagementPage /></RequireRole>} />
       <Route path="admin/levels" element={<RequireRole role="admin"><LevelsPage /></RequireRole>} />
       <Route path="admin/levels/:levelId" element={<RequireRole role="admin"><LevelEditorPage /></RequireRole>} />

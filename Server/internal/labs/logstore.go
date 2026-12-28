@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -142,4 +143,58 @@ func (s *LogStore) DeleteExpired(now time.Time) (int, error) {
 		}
 	}
 	return deleted, errors.Join(errs...)
+}
+
+// Saved returns the instance IDs that have a saved log.
+func (s *LogStore) Saved() (map[uint64]bool, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	saved := map[uint64]bool{}
+	for _, entry := range entries {
+		rest, isLog := strings.CutPrefix(entry.Name(), "lab-")
+		if !isLog || !strings.HasSuffix(rest, logSuffix) {
+			continue
+		}
+		number, _, _ := strings.Cut(rest, "-")
+		if id, err := strconv.ParseUint(number, 10, 64); err == nil {
+			saved[id] = true
+		}
+	}
+	return saved, nil
+}
+
+// Read writes the saved log of an instance to w, or nothing when it has none.
+// An instance whose start was retried has one log per container; they are
+// written oldest first.
+func (s *LogStore) Read(instanceID uint64, w io.Writer) error {
+	// Glob sorts, and the creation time in the name sorts by age.
+	paths, err := filepath.Glob(filepath.Join(s.dir, "lab-"+strconv.FormatUint(instanceID, 10)+"-*"+logSuffix))
+	if err != nil {
+		return err
+	}
+	for i, path := range paths {
+		if len(paths) > 1 {
+			fmt.Fprintf(w, "--- container %d of %d ---\n", i+1, len(paths))
+		}
+		if err := readLogFile(path, w); err != nil && !errors.Is(err, os.ErrNotExist) { // just expired
+			return fmt.Errorf("read %s: %w", filepath.Base(path), err)
+		}
+	}
+	return nil
+}
+
+func readLogFile(path string, w io.Writer) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	unzipped, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, unzipped)
+	return err
 }

@@ -32,6 +32,8 @@ type fakeDaemon struct {
 	listing  string
 	logsFail bool
 	logsHang bool
+	exited   bool     // the containers' program has ended
+	tail     string   // asked for in the last log read
 	calls    []string // log reads and removals, in order
 }
 
@@ -129,7 +131,11 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"message":"No such container: ` + name + `"}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"Id":"abc123","Created":"2026-12-23T10:15:00.5Z"}`))
+		state := `{"Status":"running","Running":true}`
+		if d.exited {
+			state = `{"Status":"exited","Running":false,"ExitCode":3}`
+		}
+		_, _ = w.Write([]byte(`{"Id":"abc123","Created":"2026-12-23T10:15:00.5Z","State":` + state + `}`))
 
 	case r.Method == http.MethodGet && path == "/containers/abc123/logs":
 		d.calls = append(d.calls, "logs")
@@ -140,6 +146,7 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q := r.URL.Query()
+		d.tail = q.Get("tail")
 		if d.logsFail || q.Get("stdout") != "1" || q.Get("stderr") != "1" || q.Get("timestamps") != "1" || q.Get("follow") == "1" {
 			http.Error(w, `{"message":"cannot read logs"}`, http.StatusInternalServerError)
 			return
@@ -329,5 +336,30 @@ func TestHasImage(t *testing.T) {
 	// A Docker fault is not the same as a missing image.
 	if _, err := runtime.HasImage(context.Background(), "broken"); err == nil {
 		t.Error("HasImage() hid a Docker error")
+	}
+}
+
+func TestRecentOutput(t *testing.T) {
+	daemon := &fakeDaemon{existing: map[string]bool{"cyberspace-lab-7": true}}
+	runtime := newTestRuntime(t, daemon, nil)
+
+	var out strings.Builder
+	state, err := runtime.RecentOutput(context.Background(), "cyberspace-lab-7", 50, &out)
+	if err != nil || !state.Running || out.String() != "listening\nwarning\n" || daemon.tail != "50" {
+		t.Fatalf("RecentOutput() = %+v, %v, %q (tail %q)", state, err, out.String(), daemon.tail)
+	}
+
+	daemon.exited = true
+	state, err = runtime.RecentOutput(context.Background(), "cyberspace-lab-7", 50, io.Discard)
+	if err != nil || state.Running || state.ExitCode != 3 {
+		t.Fatalf("RecentOutput(exited) = %+v, %v", state, err)
+	}
+
+	if _, err := runtime.RecentOutput(context.Background(), "cyberspace-lab-8", 50, io.Discard); !errors.Is(err, labs.ErrNotFound) {
+		t.Fatalf("RecentOutput(missing) error = %v; want ErrNotFound", err)
+	}
+	daemon.logsFail = true
+	if _, err := runtime.RecentOutput(context.Background(), "cyberspace-lab-7", 50, io.Discard); err == nil || errors.Is(err, labs.ErrNotFound) {
+		t.Fatalf("RecentOutput(broken) error = %v", err)
 	}
 }
