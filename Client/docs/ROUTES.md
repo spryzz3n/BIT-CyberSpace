@@ -38,8 +38,8 @@ In production, `/api/v1/student/` is reachable only from the lab network. Elsewh
 | `/admin/levels` | List and create levels | `GET /admin/levels`, `POST /admin/levels` |
 | `/admin/levels/:levelId` | Edit a draft level, its questions and files; publish, unpublish or delete it | `GET`, `PUT` and `DELETE /admin/levels/:id`, `POST …/publish`, `POST …/unpublish`, the `…/questions`, `…/rules` and `…/files` routes, `GET /admin/lab-images`, and the `/admin/lab-builds` routes for building images |
 | `/admin/assessments` | Question bank: published questions, read-only | `GET /admin/question-bank` |
-| `/admin/students` | Search records and import an `.xlsx` list | `GET /admin/students`, `POST /admin/students/import` |
-| `/admin/administrators` | List and add administrators | `GET /admin/admins`, `POST /admin/admins` |
+| `/admin/students` | Search records, import an `.xlsx` list, and suspend or reactivate students | `GET /admin/students`, `POST /admin/students/import`, `PUT /admin/accounts/:id/status` |
+| `/admin/administrators` | List, add, suspend and reactivate administrators | `GET /admin/admins`, `POST /admin/admins`, `PUT /admin/accounts/:id/status` |
 
 ## Redirects and permissions
 

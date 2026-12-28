@@ -29,6 +29,16 @@ func (*stubUserRepo) CreateAdmin(_ context.Context, in users.AdminInput) (users.
 	return users.Admin{ID: 3, Name: in.Name, Email: in.Email, Status: "active"}, nil
 }
 
+func (*stubUserRepo) SetStatus(_ context.Context, _ uint64, publicID, _ string) (users.Account, error) {
+	switch publicID {
+	case "MISSING":
+		return users.Account{}, users.ErrNotFound
+	case "TESTING":
+		return users.Account{ID: 4}, fmt.Errorf("%w: this student is taking a test", users.ErrConflict)
+	}
+	return users.Account{ID: 4}, nil
+}
+
 func (*stubUserRepo) Admins(context.Context) ([]users.Admin, error) {
 	return []users.Admin{{ID: 1, Name: "Staff", Email: "staff@bitsathy.ac.in", Status: "active"}}, nil
 }
@@ -96,6 +106,18 @@ func TestAccountRoutesAreForAdministrators(t *testing.T) {
 		{"add existing", http.MethodPost, "/api/v1/admin/admins", admin, testFrontendURL,
 			`{"name":"New","email":"taken@bitsathy.ac.in"}`, http.StatusConflict},
 		{"add bad body", http.MethodPost, "/api/v1/admin/admins", admin, testFrontendURL, `[`, http.StatusBadRequest},
+		{"student suspends", http.MethodPut, "/api/v1/admin/accounts/A/status", student, testFrontendURL,
+			`{"status":"suspended"}`, http.StatusForbidden},
+		{"suspend without origin", http.MethodPut, "/api/v1/admin/accounts/A/status", admin, "",
+			`{"status":"suspended"}`, http.StatusForbidden},
+		{"suspend", http.MethodPut, "/api/v1/admin/accounts/A/status", admin, testFrontendURL,
+			`{"status":"suspended","reason":"left"}`, http.StatusNoContent},
+		{"suspend unknown", http.MethodPut, "/api/v1/admin/accounts/MISSING/status", admin, testFrontendURL,
+			`{"status":"suspended"}`, http.StatusNotFound},
+		{"suspend during a test", http.MethodPut, "/api/v1/admin/accounts/TESTING/status", admin, testFrontendURL,
+			`{"status":"suspended"}`, http.StatusConflict},
+		{"unknown status", http.MethodPut, "/api/v1/admin/accounts/A/status", admin, testFrontendURL,
+			`{"status":"archived"}`, http.StatusBadRequest},
 		{"import without a file", http.MethodPost, "/api/v1/admin/students/import", admin, testFrontendURL, "", http.StatusBadRequest},
 	}
 	for _, tt := range tests {

@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { demoUsers } from '../../mocks/data'
 import { apiCalls, mockApi, reply } from '../../test/api'
 import { renderApp, setSession } from '../../test/renderApp'
 
@@ -59,5 +60,44 @@ describe('accounts', () => {
     await user.type(screen.getByLabelText(/Google Workspace email/), 'taken@bitsathy.ac.in')
     await user.click(screen.getByRole('button', { name: /Add administrator/ }))
     expect(await screen.findByText('an account with this email already exists')).toBeInTheDocument()
+  })
+
+  it('suspends an administrator after confirming, and reactivates them', async () => {
+    const user = userEvent.setup()
+    let status = 'active'
+    mockApi('GET', '/api/v1/admin/admins', () => ({
+      admins: [{ ...admin(1, 'Dr Staff', 'staff@bitsathy.ac.in'), status }, { ...admin(2, 'Me', 'me@bitsathy.ac.in'), publicId: demoUsers.admin.id }],
+    }))
+    mockApi('PUT', '/api/v1/admin/accounts/01ADMIN1/status', (body: unknown) => {
+      status = (body as { status: string }).status
+      return reply(204)
+    })
+    renderApp('/admin/administrators')
+
+    // Your own account has no button.
+    expect(await screen.findAllByRole('button', { name: /^Suspend/ })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Suspend Dr Staff' }))
+    expect(apiCalls('PUT')).toHaveLength(0)
+    const dialog = within(screen.getByRole('alertdialog'))
+    await user.type(dialog.getByRole('textbox'), 'left')
+    await user.click(dialog.getByRole('button', { name: 'Suspend' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Reactivate Dr Staff' }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reactivate' }))
+    expect(await screen.findByRole('button', { name: 'Suspend Dr Staff' })).toBeInTheDocument()
+    expect(apiCalls('PUT').map((c) => c.body)).toEqual([{ status: 'suspended', reason: 'left' }, { status: 'active', reason: '' }])
+  })
+
+  it('explains why a student cannot be suspended', async () => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/students?search=', {
+      students: [{ id: '01STU', name: 'Ola', email: 'ola@bitsathy.ac.in', registerNumber: '', status: 'active', levelsPassed: 0, lastAttempt: null, cooldownUntil: null }],
+    })
+    mockApi('PUT', '/api/v1/admin/accounts/01STU/status', reply(409, { code: 'conflict', message: 'this student is taking a test' }))
+    renderApp('/admin/students')
+    await user.click(await screen.findByRole('button', { name: 'Suspend Ola' }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Suspend' }))
+    expect(await screen.findByText('this student is taking a test')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Suspend Ola' })).toBeInTheDocument()
   })
 })

@@ -43,13 +43,13 @@ Not planned: choosing a lab network, because the server has only one.
 ### Risks
 
 - The server must reach Docker Hub, or already have the base images. Check this before relying on builds.
-- A build runs the uploaded code on the server. Only administrators can start one and it is recorded in the audit log, but an old administrator account becomes more dangerous. Suspending accounts should follow soon.
+- A build runs the uploaded code on the server. Only administrators can start one and it is recorded in the audit log, but an old administrator account becomes more dangerous. Suspend the accounts of administrators who leave.
 - Every student dealt a question gets the same image, so the same flag.
 
 ## Next: administrator tools
 
 1. **Export results** to Excel or CSV, by level and date
-2. **Suspend or reactivate an account.** Today this needs a database change
+2. ~~Suspend or reactivate an account~~ (done)
 3. **Extra time** for one student or everyone, for when a lab or the power fails
 4. **Waive the 24-hour wait** for a student whose attempt failed through no fault of their own
 5. **Activity log page.** Actions are already recorded, but can only be read in the database

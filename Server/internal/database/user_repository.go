@@ -277,3 +277,74 @@ func (r *UserRepository) Admins(ctx context.Context) ([]users.Admin, error) {
 	}
 	return admins, rows.Err()
 }
+
+func (r *UserRepository) SetStatus(ctx context.Context, actorID uint64, publicID, status string) (users.Account, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return users.Account{}, err
+	}
+	defer tx.Rollback()
+
+	var account users.Account
+	err = tx.QueryRowContext(ctx,
+		`SELECT id, email, role FROM users WHERE public_id = ?`, publicID,
+	).Scan(&account.ID, &account.Email, &account.Role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return users.Account{}, users.ErrNotFound
+	}
+	if err != nil {
+		return users.Account{}, err
+	}
+	if account.ID == actorID {
+		return account, fmt.Errorf("%w: you cannot change your own account", users.ErrConflict)
+	}
+
+	// Both rows are locked, in one order, so two administrators suspending
+	// each other cannot both succeed and leave nobody able to sign in.
+	// Attempts start under the same lock on the student's row.
+	statuses := map[uint64]string{}
+	for _, id := range []uint64{min(actorID, account.ID), max(actorID, account.ID)} {
+		var current string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT status FROM users WHERE id = ? FOR UPDATE`, id).Scan(&current); err != nil {
+			return account, err
+		}
+		statuses[id] = current
+	}
+	switch {
+	case statuses[actorID] != users.StatusActive:
+		return account, fmt.Errorf("%w: your own account is no longer active", users.ErrConflict)
+	case statuses[account.ID] == status:
+		return account, nil
+	case statuses[account.ID] == "archived":
+		return account, fmt.Errorf("%w: this account is archived", users.ErrConflict)
+	}
+
+	if status == users.StatusSuspended {
+		var testing bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (
+                SELECT 1 FROM attempts t
+                JOIN assessment_access_grants g ON g.id = t.access_grant_id
+                WHERE g.user_id = ? AND t.status IN ('starting', 'in_progress'))`,
+			account.ID).Scan(&testing); err != nil {
+			return account, err
+		}
+		if testing {
+			return account, fmt.Errorf("%w: this student is taking a test. End or revoke it under Assessment Monitoring first", users.ErrConflict)
+		}
+		// A suspended account's sessions are refused anyway. Ending them
+		// keeps them from working again after a reactivation.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE auth_sessions
+            SET revoked_at = UTC_TIMESTAMP(6), revocation_reason = 'account suspended'
+            WHERE user_id = ? AND revoked_at IS NULL`, account.ID); err != nil {
+			return account, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE users SET status = ? WHERE id = ?`, status, account.ID); err != nil {
+		return account, err
+	}
+	return account, tx.Commit()
+}

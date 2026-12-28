@@ -25,6 +25,8 @@ export interface AdminAccount {
   createdAt: string
 }
 
+export type AccountStatus = 'active' | 'suspended'
+
 export interface AdminInput {
   name: string
   email: string
