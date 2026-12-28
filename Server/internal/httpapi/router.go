@@ -64,6 +64,13 @@ func NewRouter(application *app.App) *gin.Engine {
 			})
 			application.Logger.Info("Image build routes registered")
 		}
+		if application.Labs != nil {
+			registerLabRoutes(protected, &labHandler{
+				monitor: application.Labs,
+				logger:  application.Logger,
+			})
+			application.Logger.Info("Lab routes registered")
+		}
 		if application.Users != nil {
 			guarded := protected.Group("", requireOrigin(application.Config.FrontendURL))
 			registerUserRoutes(guarded, &userHandler{

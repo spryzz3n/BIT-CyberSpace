@@ -21,6 +21,8 @@ var (
 	// ErrStateChanged means the instance left the state the engine expected,
 	// usually because a stop was requested while it was being provisioned.
 	ErrStateChanged = errors.New("lab instance changed state")
+	// ErrNotFound means there is no such lab or container.
+	ErrNotFound = errors.New("lab not found")
 )
 
 // Job types and the service name used for the single container of a lab.

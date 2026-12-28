@@ -54,7 +54,7 @@ Not planned: choosing a lab network, because the server has only one.
 4. **Waive the 24-hour wait** for a student whose attempt failed through no fault of their own
 5. **Activity log page.** Actions are already recorded, but can only be read in the database
 6. **Student detail page** with every attempt, score and lab
-7. **Lab status page** with running labs, free addresses, failures and saved logs
+7. **Lab status page.** The Labs page shows running and finished labs, failures and their output. Free addresses are still missing
 8. **Question statistics** that show which questions are too easy, too hard or broken
 
 ## Later

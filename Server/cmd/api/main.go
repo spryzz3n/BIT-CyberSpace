@@ -131,10 +131,11 @@ func run() error {
 	dockerContext, cancelDocker := context.WithTimeout(context.Background(), 10*time.Second)
 	labRuntime, err := docker.New(dockerContext, labLogs, log)
 	cancelDocker()
-	// These stay nil interfaces without Docker, which turns image checks and
-	// builds off.
+	// These stay nil interfaces without Docker, which turns image checks,
+	// builds and live lab output off.
 	var labImages levels.Images
 	var imageBuilder builds.Builder
+	var liveOutput labs.LiveOutput
 	switch {
 	case err != nil && cfg.AppEnv == "production":
 		log.Error("Docker connection failed", zap.Error(err))
@@ -142,8 +143,9 @@ func run() error {
 	case err != nil:
 		log.Warn("Docker unreachable; lab engine, image checks and builds disabled", zap.Error(err))
 	default:
-		labImages, imageBuilder = labRuntime, labRuntime
+		labImages, imageBuilder, liveOutput = labRuntime, labRuntime, labRuntime
 	}
+	application.Labs = labs.NewMonitor(labRepository, liveOutput, labLogs)
 
 	// The level builder: administrators create levels, their questions,
 	// lab images and downloadable files.
@@ -192,10 +194,10 @@ func run() error {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	engine := httpapi.NewRouter(application)
-	
+
 	// Background maintenance. The deferred stop runs before the database's
-    // deferred Close (defers run last-in, first-out), so the job never uses
-    // a closed connection pool.
+	// deferred Close (defers run last-in, first-out), so the job never uses
+	// a closed connection pool.
 	jobsContext, stopJobs := context.WithCancel(context.Background())
 	jobsDone := make(chan struct{})
 	go func() {
@@ -208,7 +210,7 @@ func run() error {
 		// Scores attempts whose hour is up; their labs are then stopped.
 		assessmentService.RunExpiry(jobsContext, 5*time.Second)
 	}()
-	
+
 	defer func() {
 		stopJobs()
 		<-jobsDone

@@ -9,6 +9,7 @@ import (
 	"github.com/G6kco/CyberSpace/internal/auth"
 	"github.com/G6kco/CyberSpace/internal/builds"
 	"github.com/G6kco/CyberSpace/internal/config"
+	"github.com/G6kco/CyberSpace/internal/labs"
 	"github.com/G6kco/CyberSpace/internal/levels"
 	"github.com/G6kco/CyberSpace/internal/users"
 	"go.uber.org/zap"
@@ -33,6 +34,8 @@ type App struct {
 	Levels *levels.Service
 	// Builds makes lab images from uploaded archives, set by main.
 	Builds *builds.Service
+	// Labs shows administrators the labs and their output, set by main.
+	Labs *labs.Monitor
 	// Users creates student and administrator accounts, set by main.
 	Users *users.Service
 }

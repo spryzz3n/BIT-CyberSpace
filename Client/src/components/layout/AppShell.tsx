@@ -12,6 +12,7 @@ const pageTitles: Record<string, string> = {
   '/student/lobby': 'Test Portal',
   '/student/attempts': 'Assessment',
   '/admin/monitoring': 'Assessment Monitoring',
+  '/admin/labs': 'Labs',
   '/admin/levels': 'Levels',
   '/admin/assessments': 'Question Bank',
   '/admin/students': 'Students',
