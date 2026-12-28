@@ -25,6 +25,8 @@ const (
 	// to the directory the API is started from.
 	defaultLabLogDir           = "storage/lab-logs"
 	defaultLabLogRetentionDays = 30
+	// defaultLabBuildDir holds archives waiting to be built into lab images.
+	defaultLabBuildDir = "storage/lab-builds"
 	// minAnswerKeyLength matches evaluation.MinKeyLength.
 	minAnswerKeyLength = 32
 	// defaultCallBackURL = "http://localhost:8080/auth/google/callback"
@@ -54,6 +56,8 @@ type Config struct {
 	LabLogDir string
 	// LabLogRetentionDays is how long that output is kept.
 	LabLogRetentionDays uint
+	// LabBuildDir holds uploaded archives until their lab image is built.
+	LabBuildDir string
 }
 
 // Load reads the optional .env file and the process environment, applies safe
@@ -119,6 +123,7 @@ func loadEnvironment() (*Config, error) {
 		LabLogDir: strings.TrimSpace(os.Getenv("LAB_LOG_DIR")),
 
 		LabLogRetentionDays: labLogDays,
+		LabBuildDir:         strings.TrimSpace(os.Getenv("LAB_BUILD_DIR")),
 	}, nil
 }
 
@@ -137,6 +142,9 @@ func (cfg *Config) applyDefaults() {
 	}
 	if cfg.FilesDir == "" {
 		cfg.FilesDir = defaultFilesDir
+	}
+	if cfg.LabBuildDir == "" {
+		cfg.LabBuildDir = defaultLabBuildDir
 	}
 	if cfg.LabLogDir == "" {
 		cfg.LabLogDir = defaultLabLogDir

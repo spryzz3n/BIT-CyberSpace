@@ -7,6 +7,7 @@ import (
 
 	"github.com/G6kco/CyberSpace/internal/assessments"
 	"github.com/G6kco/CyberSpace/internal/auth"
+	"github.com/G6kco/CyberSpace/internal/builds"
 	"github.com/G6kco/CyberSpace/internal/config"
 	"github.com/G6kco/CyberSpace/internal/levels"
 	"github.com/G6kco/CyberSpace/internal/users"
@@ -30,6 +31,8 @@ type App struct {
 	Assessments *assessments.Service
 	// Levels is the administrators' level builder, set by main.
 	Levels *levels.Service
+	// Builds makes lab images from uploaded archives, set by main.
+	Builds *builds.Service
 	// Users creates student and administrator accounts, set by main.
 	Users *users.Service
 }

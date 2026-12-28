@@ -1,6 +1,6 @@
 # CyberSpace — Program Flows
 
-This document traces every request from the browser to the database and Docker and back. It covers three flows. The level builder (`internal/levels`) is not traced here.
+This document traces every request from the browser to the database and Docker and back. It covers three flows. The level builder (`internal/levels`) and lab image builds (`internal/builds`) are not traced here.
 
 1. **Login**: Google sign-in, the session, and logout
 2. **Assessment**: the student and admin sides, from the portal to the final score
@@ -49,11 +49,11 @@ MySQL            (+ Docker daemon, driven only by internal/labs/engine.go)
 | 4 | `app.New()` | Dependency container (`App{Config, DB, Logger, Auth, Assessments, Levels, Users}`) |
 | 5 | `auth.NewGoogleLogin()` | **EXT** OIDC discovery against `accounts.google.com`. Startup fails if Google is unreachable |
 | 6 | `assessments.NewService(AssessmentRepository, LabRepository, …)` | Fails if the answer key is shorter than 32 bytes. |
-| 7 | `docker.New()` → `levels.NewService`, `users.NewService` | **EXT** pings Docker. Production refuses to start without it. Development runs on: labs stay `queued` and image names are not checked |
+| 7 | `docker.New()` → `levels.NewService`, `builds.NewService`, `users.NewService` | **EXT** pings Docker. Production refuses to start without it. Development runs on: labs stay `queued`, image names are not checked and images cannot be built |
 | 8 | `httpapi.NewRouter(app)` | Registers all routes and middleware |
 | 9 | goroutine `jobs.NewLoginFlowCleanup(...).Run()` | Every **1 h**: deletes expired login flows |
 | 10 | goroutine `assessmentService.RunExpiry(ctx, 5s)` | Every **5 s**: scores attempts whose time is up |
-| 11 | `labs.NewEngine(...).Run()` | If Docker answered in step 7, starts 4 job workers and a sweep loop |
+| 11 | `labs.NewEngine(...).Run()` | If Docker answered in step 7, starts 4 job workers and a sweep loop, and `buildService.Run()`, which builds uploaded lab images one at a time while no test is in progress |
 | 12 | `httpServer.ListenAndServe()` | Serves requests until SIGINT/SIGTERM, then shuts down cleanly |
 
 ### Middleware chain (`internal/httpapi/router.go`)

@@ -2,33 +2,27 @@
 
 What we plan to add to CyberSpace, in order. Each item gets its own branch and pull request, with tests. Update this file when an item is finished or the plan changes.
 
-Last reviewed: 2026-12-23
+Last reviewed: 2026-12-26
 
-## Now: lab images from the level builder
+## Lab images from the level builder
 
-An administrator picks a Docker image that someone has already built on the server. Building one still needs access to the server itself.
+The question form offers three choices: no lab, an image already on the server, or a new image built from an uploaded `.zip`.
 
-The question form will offer three choices (the first two work today):
-
-- **No lab**
-- **Use an image on the server:** pick it from a list or type its name.
-- **Build a new image:** upload its files and let the server build it.
-
-### Step 1: existing images
+### Step 1: existing images (done)
 
 - [x] List the images on the server, and check that a typed name exists
 - [x] Refuse to publish a level whose images are missing
-- [ ] Choose one of the lab networks already set up on the server; each student's address is still assigned automatically
-- [ ] Optional ports, shown to students next to the lab's address
 
-### Step 2: building images
+Not planned: choosing a lab network, because the server has only one.
 
-- [ ] Upload a `.zip` with a `Dockerfile`, its files and an optional `docker-compose.yml`
-- [ ] Check the archive: size (100 MB at most), unsafe paths, links, and that it has a `Dockerfile`
-- [ ] Read only the build folder, ports and environment from the YAML, and refuse privileged mode, host folders, host networking and extra permissions with a clear reason
-- [ ] Queue builds and show their status and log, with retry and replace
-- [ ] Start each finished image briefly, without a network, to check that it does not crash at once
-- [ ] Remove unused images that CyberSpace built, and never any others
+### Step 2: building images (done)
+
+- [x] Upload a `.zip` with a `Dockerfile`, its files and an optional `docker-compose.yml`
+- [x] Check the archive: size (100 MB at most), unsafe paths, links, and that it has a `Dockerfile`
+- [x] Read only the build folder, arguments and environment from the YAML, and refuse privileged mode, host folders, host networking and extra permissions with a clear reason
+- [x] Queue builds and show their status and log, with retry
+- [x] Start each finished image briefly, without a network, to check that it does not crash at once
+- [x] Let administrators delete images that CyberSpace built and no question uses, and never any others
 
 ### Step 3: labs with several containers
 
@@ -41,12 +35,14 @@ The question form will offer three choices (the first two work today):
 | One container per lab until step 3 | Covers most labs, and several containers need changes to the lab engine |
 | Builds run one at a time, with CPU, memory and 15-minute limits, and wait while a test is running | Builds share the server with live tests and the database |
 | Upload a single `.zip` | Keeps folders intact, unlike picking files one by one |
-| Every build gets its own image name, such as `cyberspace/lab-12:3` | A rebuild never changes a level that is already published |
+| Every build gets its own image name, such as `cyberspace/web-login:12` | A rebuild never changes a level that is already published |
+| Unused images are deleted by an administrator, not automatically | A new image must not vanish before a question uses it |
+| Never show a lab's ports to students | Finding the open ports is the task in some levels |
 | Lab networks cannot be created from the website | A wrong setting could cut off the server or clash with college addresses |
 
 ### Risks
 
-- The server must reach Docker Hub, or already have the base images. Check this before step 2.
+- The server must reach Docker Hub, or already have the base images. Check this before relying on builds.
 - A build runs the uploaded code on the server. Only administrators can start one and it is recorded in the audit log, but an old administrator account becomes more dangerous. Suspending accounts should follow soon.
 - Every student dealt a question gets the same image, so the same flag.
 

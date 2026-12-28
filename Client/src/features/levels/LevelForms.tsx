@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { BusyLabel } from '../../components/ui/Feedback'
+import { ImageBuilder } from './ImageBuilder'
 import { errorMessage } from '../../services/api'
 import { levelsApi } from '../../services/levels'
 import type { AnswerInput, LabImages, LevelInput, LevelQuestion, QuestionInput } from '../../types/levels'
@@ -98,7 +99,7 @@ export function QuestionForm({
   onCancel: () => void
 }) {
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
-  const [hasLab, setHasLab] = useState(Boolean(initial?.image))
+  const [lab, setLab] = useState<'none' | 'server' | 'build'>(initial?.image ? 'server' : 'none')
   const [image, setImage] = useState(initial?.image ?? '')
   const [answers, setAnswers] = useState<AnswerRow[]>(
     initial?.answers.length
@@ -117,7 +118,7 @@ export function QuestionForm({
     try {
       await onSubmit({
         prompt,
-        image: hasLab ? image.trim() : '',
+        image: lab === 'server' ? image.trim() : '',
         answers: answers.map(({ id, prompt: p, answer, marks }) => ({ id, prompt: p, answer, marks })),
       })
     } finally {
@@ -135,15 +136,20 @@ export function QuestionForm({
           <legend className="text-sm font-medium text-strong">Lab</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-strong">
             <label className="flex items-center gap-2">
-              <input type="radio" name="lab" checked={!hasLab} onChange={() => setHasLab(false)} />
+              <input type="radio" name="lab" checked={lab === 'none'} onChange={() => setLab('none')} />
               No lab
             </label>
             <label className="flex items-center gap-2">
-              <input type="radio" name="lab" checked={hasLab} onChange={() => setHasLab(true)} />
+              <input type="radio" name="lab" checked={lab === 'server'} onChange={() => setLab('server')} />
               Use an image on the server
             </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="lab" checked={lab === 'build'} onChange={() => setLab('build')} />
+              Build a new image
+            </label>
           </div>
-          {hasLab && <ImageField value={image} onChange={setImage} />}
+          {lab === 'server' && <ImageField value={image} onChange={setImage} />}
+          {lab === 'build' && <ImageBuilder onUse={(built) => { setImage(built); setLab('server') }} />}
         </fieldset>
 
         <div>
@@ -194,9 +200,12 @@ export function QuestionForm({
         </div>
       </fieldset>
 
+      {lab === 'build' && (
+        <p className="text-right text-xs text-secondary">To save the question, choose “Use this image” on a finished build.</p>
+      )}
       <div className="flex justify-end gap-2 border-t border-border pt-4">
         <Button variant="secondary" type="button" disabled={busy} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={busy}>{busy ? <BusyLabel>Saving</BusyLabel> : 'Save question'}</Button>
+        <Button type="submit" disabled={busy || lab === 'build'}>{busy ? <BusyLabel>Saving</BusyLabel> : 'Save question'}</Button>
       </div>
     </form>
   )

@@ -79,6 +79,8 @@ type Runtime struct {
 	logger *zap.Logger
 	// saveTimeout is logSaveTimeout except in tests.
 	saveTimeout time.Duration
+	// tryDuration is tryDuration except in tests.
+	tryDuration time.Duration
 }
 
 // New connects to the Docker daemon named by DOCKER_HOST, or the platform
@@ -93,7 +95,7 @@ func New(ctx context.Context, logs LogSaver, logger *zap.Logger) (*Runtime, erro
 		_ = cli.Close()
 		return nil, fmt.Errorf("reach docker daemon: %w", err)
 	}
-	return &Runtime{cli: cli, logs: logs, logger: logger, saveTimeout: logSaveTimeout}, nil
+	return &Runtime{cli: cli, logs: logs, logger: logger, saveTimeout: logSaveTimeout, tryDuration: tryDuration}, nil
 }
 
 func (r *Runtime) Close() error {

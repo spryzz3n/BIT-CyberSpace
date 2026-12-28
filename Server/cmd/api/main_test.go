@@ -90,6 +90,7 @@ func setValidEnvironment(t *testing.T) {
 		"ANSWER_HMAC_KEY":        strings.Repeat("k", 32),
 		"PCAP_DIR":               "",
 		"LAB_LOG_DIR":            "",
+		"LAB_BUILD_DIR":          "",
 		"LAB_LOG_RETENTION_DAYS": "",
 	}
 
