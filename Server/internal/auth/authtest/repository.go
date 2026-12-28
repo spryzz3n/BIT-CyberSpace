@@ -197,6 +197,20 @@ func (r *MemoryRepository) FindOrBindUser(
 	return found.User, nil
 }
 
+func (r *MemoryRepository) SetPicture(_ context.Context, userID uint64, picture string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.Fail["SetPicture"]; err != nil {
+		return err
+	}
+	for _, user := range r.users {
+		if user.ID == userID {
+			user.Picture = picture
+		}
+	}
+	return nil
+}
+
 func (r *MemoryRepository) CreateSession(
 	_ context.Context,
 	userID uint64,

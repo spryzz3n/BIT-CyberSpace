@@ -2,7 +2,7 @@
 
 What we plan to add to CyberSpace, in order. Each item gets its own branch and pull request, with tests. Update this file when an item is finished or the plan changes.
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 ## Lab images from the level builder
 
@@ -60,6 +60,20 @@ Not planned: choosing a lab network, because the server has only one.
 ## Later
 
 - Real learning materials that administrators can edit, with saved lesson progress
+
+### Automatic deployment
+
+Merging into a `deploy` branch builds a release and installs it on the college server. Work keeps merging into `imported-code`; only what is moved to `deploy` goes live.
+
+- [ ] Run every test and build the release on GitHub, and stop if anything fails
+- [ ] Let the server check for a new release and download it, because it accepts no connections from outside
+- [ ] Wait until no assessment or image build is running
+- [ ] Back up the database before its migrations run
+- [ ] Check the site after installing, and return to the previous version if it is unhealthy
+- [ ] Protect the `deploy` branch: pull requests only, passing tests, and few people who can merge
+- [ ] Try it on a test server first
+
+Set up database backups and do one release by hand before starting. Secrets stay in `/etc/cyberspace/api.env` on the server, never in GitHub. A GitHub runner on the server was considered, but it would let workflows run commands there.
 
 ## Before the first real test
 

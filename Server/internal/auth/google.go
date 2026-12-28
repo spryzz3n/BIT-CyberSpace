@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -158,6 +159,7 @@ func (g *GoogleLogin) Complete(
 		Email         string `json:"email"`
 		VerifiedEmail bool   `json:"email_verified"`
 		HostedDomain  string `json:"hd"`
+		Picture       string `json:"picture"`
 	}
 
 	if err := idToken.Claims(&claims); err != nil {
@@ -184,6 +186,10 @@ func (g *GoogleLogin) Complete(
 		return "", err
 	}
 
+	if err := g.repo.SetPicture(ctx, user.ID, pictureURL(claims.Picture)); err != nil {
+		return "", err
+	}
+
 	sessionToken, err := randomToken()
 	if err != nil {
 		return "", err
@@ -200,6 +206,25 @@ func (g *GoogleLogin) Complete(
 	}
 
 	return sessionToken, nil
+}
+
+// maxPictureLength is the width of users.avatar_url.
+const maxPictureLength = 2048
+
+// pictureURL returns raw when it is a picture on Google's image servers, and
+// nothing otherwise, so pages never load an image from anywhere else.
+func pictureURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || len(raw) > maxPictureLength ||
+		parsed.Scheme != "https" || parsed.User != nil ||
+		!strings.HasSuffix(parsed.Host, ".googleusercontent.com") {
+		return ""
+	}
+	// String escapes anything outside ASCII, which the column requires.
+	if clean := parsed.String(); len(clean) <= maxPictureLength {
+		return clean
+	}
+	return ""
 }
 
 func (g *GoogleLogin) CurrentUser(

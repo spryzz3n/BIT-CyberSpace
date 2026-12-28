@@ -1,6 +1,6 @@
-import { LockKeyhole, ShieldCheck } from 'lucide-react'
 import { Navigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
+import { CollegeLogo, SiteLogo } from '../components/ui/Logos'
 import { useAuth } from '../features/auth/AuthContext'
 import { roleLanding } from '../routes/navigation'
 
@@ -21,82 +21,51 @@ export function LoginPage() {
   if (user) return <Navigate to={roleLanding[user.role]} replace />
 
   return (
-    <div className="grid min-h-screen bg-white lg:grid-cols-[0.9fr_1.1fr]">
-      <section className="hidden bg-sidebar px-12 py-10 text-white lg:flex lg:flex-col">
-        <div className="flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-lg bg-primary">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <div className="text-lg font-semibold">CyberSpace</div>
-            <div className="text-xs text-slate-400">College security lab</div>
-          </div>
-        </div>
-        <div className="my-auto max-w-xl">
-          <div className="mb-7 grid h-14 w-14 place-items-center rounded-xl border border-slate-700 bg-slate-800">
-            <LockKeyhole className="h-7 w-7 text-blue-300" />
-          </div>
-          <h1 className="max-w-lg text-4xl font-semibold leading-tight tracking-tight">
-            Learn securely. Assess confidently.
-          </h1>
-          <p className="mt-5 max-w-lg text-lg leading-8 text-slate-300">
-            A controlled learning and assessment workspace for authorized college
-            cybersecurity training.
-          </p>
-          <div className="mt-10 border-l-2 border-primary pl-4 text-sm leading-6 text-slate-400">
-            Assessments run on live targets in the college lab network. Attack
-            only the targets assigned to you, and only during your assessment.
-          </div>
-        </div>
-        <p className="text-xs text-slate-500">Authorized college access only</p>
-      </section>
-
-      <main className="flex items-center justify-center bg-app px-5 py-10 sm:px-8">
-        <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="grid h-10 w-10 place-items-center rounded-lg bg-primary text-white">
-              <ShieldCheck className="h-6 w-6" />
-            </div>
+    <main className="flex min-h-screen flex-col items-center justify-center bg-app px-5 py-10">
+      <div className="w-full max-w-md rounded-xl border border-border bg-white p-6 shadow-sm sm:p-8">
+        <div className="flex items-center justify-between gap-4 border-b border-border pb-6">
+          <div className="flex items-center gap-3">
+            <SiteLogo className="h-16 w-16" />
             <div>
-              <div className="font-semibold text-strong">CyberSpace</div>
+              <div className="text-lg font-semibold tracking-tight text-strong">CyberSpace</div>
               <div className="text-xs text-secondary">College security lab</div>
             </div>
           </div>
-
-          <div className="rounded-xl border border-border bg-white p-6 shadow-sm sm:p-8">
-            <h2 className="text-2xl font-semibold tracking-tight text-strong">
-              Welcome back
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-secondary">
-              Sign in with your college Google account to reach your learning
-              workspace.
-            </p>
-
-            {error && (
-              <p className="mt-5 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-danger" role="alert">
-                {error}
-              </p>
-            )}
-
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={signIn}
-              disabled={loading}
-              className="mt-7 w-full"
-            >
-              <GoogleMark />
-              Continue with Google
-            </Button>
-
-            <p className="mt-6 border-t border-border pt-5 text-xs leading-5 text-secondary">
-              Access is limited to accounts on your college's Google Workspace
-              domain. Your account must already be registered by an
-              administrator before you can sign in.
-            </p>
-          </div>
+          <CollegeLogo className="h-16" />
         </div>
-      </main>
-    </div>
+
+        <h1 className="mt-6 text-2xl font-semibold tracking-tight text-strong">Welcome back</h1>
+        <p className="mt-2 text-sm leading-6 text-secondary">
+          Sign in with your college Google account to reach your learning workspace.
+        </p>
+
+        {error && (
+          <p className="mt-5 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-danger" role="alert">
+            {error}
+          </p>
+        )}
+
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={signIn}
+          disabled={loading}
+          className="mt-7 w-full"
+        >
+          <GoogleMark />
+          Continue with Google
+        </Button>
+
+        <p className="mt-6 border-t border-border pt-5 text-xs leading-5 text-secondary">
+          Access is limited to accounts on your college's Google Workspace
+          domain. Your account must already be registered by an
+          administrator before you can sign in.
+        </p>
+      </div>
+      <p className="mt-6 max-w-md text-center text-xs leading-5 text-secondary">
+        Assessments run on live targets in the college lab network. Attack only the targets assigned to you, and only
+        during your assessment.
+      </p>
+    </main>
   )
 }

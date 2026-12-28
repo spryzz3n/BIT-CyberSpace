@@ -51,7 +51,7 @@ Phase 5 — frontend blueprint complete and validated locally.
 - Root/configuration: `package.json`, `package-lock.json`, `.gitignore`, `index.html`, `.openai/hosting.json`, TypeScript/Vite/ESLint configuration.
 - Product source: `src/components/**`, `src/features/**`, `src/lib/**`, `src/mocks/**`, `src/pages/**`, `src/routes/**`, `src/services/**`, `src/types/**`, `src/main.tsx`, `src/styles.css`.
 - Tests/QA: `src/test/**`, route and feature test files, `scripts/visual-qa.mjs`.
-- Assets: `public/favicon.svg`.
+- Assets: `public/favicon.png`, and the site and college logos in `src/assets/`.
 - Documentation: `README.md` and every file under `docs/`.
 
 ## Commands executed

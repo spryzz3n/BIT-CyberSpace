@@ -26,12 +26,16 @@ type User struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Role     string `json:"role"`
+	// Picture is the address of the Google profile picture, if there is one.
+	Picture string `json:"picture,omitempty"`
 }
 
 type Repository interface {
 	SaveFlow(ctx context.Context, flow LoginFlow) error
 	ConsumeFlow(ctx context.Context, stateHash, browserHash [32]byte) (LoginFlow, error)
 	FindOrBindUser(ctx context.Context, googleSubject, verifiedEmail string) (User, error)
+	// SetPicture stores the profile picture address; empty clears it.
+	SetPicture(ctx context.Context, userID uint64, picture string) error
 	CreateSession(ctx context.Context, userID uint64, tokenHash [32]byte, expiresAt time.Time) error
 	ResolveSession(ctx context.Context, tokenHash [32]byte) (User, error)
 	RevokeSession(ctx context.Context, tokenHash [32]byte) error
