@@ -99,6 +99,8 @@ type AttemptSummary struct {
 	DeadlineAt *time.Time `json:"deadlineAt"`
 	EndedAt    *time.Time `json:"endedAt"`
 	Reason     string     `json:"reason,omitempty"`
+	// Version is the version of the level it was taken with.
+	Version int `json:"version"`
 }
 
 // Overview is the student's assessment page.

@@ -139,7 +139,7 @@ func (s *Service) Update(ctx context.Context, actor assessments.Actor, levelID u
 }
 
 func (s *Service) Delete(ctx context.Context, actor assessments.Actor, levelID uint64) error {
-	stored, err := s.repo.Delete(ctx, levelID)
+	stored, err := s.repo.Delete(ctx, actor.UserID, levelID, s.now())
 	if err == nil {
 		s.removeFiles(stored...)
 	}
@@ -371,7 +371,7 @@ func (s *Service) uploadFile(
 func (s *Service) DeleteFile(ctx context.Context, actor assessments.Actor, levelID, questionID, fileID uint64) error {
 	stored, err := s.repo.DeleteFile(ctx, levelID, questionID, fileID)
 	if err == nil {
-		s.removeFiles(stored)
+		s.removeFiles(stored...)
 	}
 	s.audit(ctx, actor, "file.delete", levelID, map[string]uint64{"questionId": questionID, "fileId": fileID}, err)
 	return err
@@ -558,7 +558,7 @@ func Message(err error) string {
 	case errors.Is(err, ErrReadOnly):
 		return "This level was imported and cannot be edited here."
 	case errors.Is(err, ErrInUse):
-		return "Students have already taken or been admitted to this level, so it can no longer be changed this way."
+		return "Students are taking this level right now. Wait until their tests have ended."
 	case errors.Is(err, ErrTooLarge):
 		return "The file is too large."
 	case errors.Is(err, ErrImagesUnavailable):

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Box, Download, FileUp, Lock, Pencil, Plus, Rocket, Trash2, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Box, Download, FileUp, History, Lock, Pencil, Plus, Rocket, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
@@ -78,13 +78,11 @@ export function LevelEditorPage() {
         </div>
         {level.built && (
           <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={() => setPending({ kind: 'delete' })}><Trash2 className="h-4 w-4" />Delete level</Button>
             {level.status === 'draft' && (
-              <>
-                <Button variant="ghost" onClick={() => setPending({ kind: 'delete' })}><Trash2 className="h-4 w-4" />Delete</Button>
-                <Button disabled={!ready} onClick={() => setPending({ kind: 'publish' })}><Rocket className="h-4 w-4" />Publish</Button>
-              </>
+              <Button disabled={!ready} onClick={() => setPending({ kind: 'publish' })}><Rocket className="h-4 w-4" />Publish</Button>
             )}
-            {level.status === 'published' && level.attempts === 0 && (
+            {level.status === 'published' && (
               <Button variant="secondary" onClick={() => setPending({ kind: 'unpublish' })}><Undo2 className="h-4 w-4" />Unpublish to edit</Button>
             )}
           </div>
@@ -96,9 +94,13 @@ export function LevelEditorPage() {
       )}
       {level.built && level.status === 'published' && (
         <Notice icon={<Lock className="h-5 w-5" />}>
-          {level.attempts === 0
-            ? 'Published levels are locked so every student sits the same bank. Unpublish it to make changes; this also withdraws any attendance taken for it.'
-            : `${level.attempts} attempt(s) have been made, so this level is fixed.`}
+          Published levels are locked so every student sits the same bank. Unpublish it to make changes; this also withdraws any attendance taken for it.
+          {level.attempts > 0 && ` The ${level.attempts} attempt(s) already made keep the questions they were taken with.`}
+        </Notice>
+      )}
+      {editable && level.attempts > 0 && (
+        <Notice icon={<History className="h-5 w-5" />}>
+          Students have taken this level. Your changes apply to new attempts only; the {level.attempts} attempt(s) already made keep the questions they were taken with. Students cannot take it until you publish it again.
         </Notice>
       )}
       {missingFiles.length > 0 && (
@@ -196,9 +198,11 @@ export function LevelEditorPage() {
           pending?.kind === 'publish'
             ? `Students who have passed the levels before it can take it. It is locked while published; each student is dealt ${dealt} of its ${questions.length} questions.`
             : pending?.kind === 'unpublish'
-              ? 'Students can no longer take it, and attendance taken for it is withdrawn. You can then edit and publish it again.'
+              ? `Nobody can start it until you publish it again, and attendance taken for it is withdrawn.${level.attempts > 0 ? ' Attempts already made, and any still running, keep the questions they were taken with.' : ''}`
               : pending?.kind === 'delete'
-                ? 'The level, its questions, answers and files are removed. This cannot be undone.'
+                ? level.attempts > 0
+                  ? `The level disappears for students and administrators. The ${level.attempts} attempt(s) already made stay in the results. This cannot be undone.`
+                  : 'The level, its questions, answers and files are removed. This cannot be undone.'
                 : pending?.kind === 'deleteQuestion'
                   ? `${pending.question.code}, its answers and its files are removed.`
                   : ''

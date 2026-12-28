@@ -40,6 +40,7 @@ export interface Level {
   // False for Level 1, which was imported and is read-only here.
   built: boolean
   questionCount: number
+  // Attempts at every version of the level.
   attempts: number
   questions?: LevelQuestion[]
 }

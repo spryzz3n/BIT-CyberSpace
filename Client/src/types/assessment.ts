@@ -37,6 +37,8 @@ export interface AttemptSummary {
   deadlineAt: string | null
   endedAt: string | null
   reason?: string
+  // The version of the level it was taken with.
+  version: number
 }
 
 export interface StudentOverview {

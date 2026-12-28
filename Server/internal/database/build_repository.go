@@ -18,14 +18,27 @@ func NewBuildRepository(db *sql.DB) *BuildRepository {
 }
 
 // buildSelect reads builds without their logs. A question refers to its
-// image through a lab template whose slug is the image name.
+// image through a lab template whose slug is the image name. Questions kept
+// only for the record, in a retired version or a deleted level, need it no
+// longer once every attempt of theirs has ended.
 const buildSelect = `SELECT b.id, b.name, b.stored_name, b.status, COALESCE(b.error, ''),
         u.display_name, b.created_at, b.started_at, b.finished_at,
         EXISTS (
             SELECT 1 FROM lab_templates t
             JOIN lab_template_versions v ON v.lab_template_id = t.id
             JOIN assessment_questions q ON q.lab_template_version_id = v.id
+            JOIN assessment_versions av ON av.id = q.assessment_version_id
+            JOIN assessments a ON a.id = av.assessment_id
+            JOIN levels l ON l.id = a.level_id
             WHERE t.slug = CONCAT('cyberspace/', b.name, ':', b.id)
+              AND (
+                  (av.status <> 'retired' AND l.status <> 'archived')
+                  OR EXISTS (
+                      SELECT 1 FROM assessment_access_grants g
+                      JOIN attempts at ON at.access_grant_id = g.id
+                      WHERE g.assessment_version_id = av.id AND at.status IN ('starting', 'in_progress')
+                  )
+              )
         )
     FROM lab_image_builds b
     JOIN users u ON u.id = b.created_by`

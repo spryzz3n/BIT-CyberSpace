@@ -41,7 +41,7 @@ const attemptFrom = `
 // own pass mark, computed from the questions dealt to it.
 const summaryColumns = `t.id, l.name, a.title, t.status, t.result, t.score_awarded,
     t.max_score, COALESCE(t.pass_score, v.pass_score), t.started_at, t.deadline_at,
-    t.ended_at, COALESCE(t.termination_reason, '')`
+    t.ended_at, COALESCE(t.termination_reason, ''), v.version_no`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -50,7 +50,7 @@ func scanSummary(row rowScanner, extra ...any) (assessments.AttemptSummary, erro
 	var started, deadline, ended sql.NullTime
 	dest := append([]any{
 		&s.ID, &s.Level, &s.Title, &s.Status, &s.Result, &s.Score,
-		&s.MaxScore, &s.PassScore, &started, &deadline, &ended, &s.Reason,
+		&s.MaxScore, &s.PassScore, &started, &deadline, &ended, &s.Reason, &s.Version,
 	}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return s, err
@@ -388,7 +388,8 @@ func (r *AssessmentRepository) StartAttempt(
 		`SELECT id FROM assessment_access_grants
         WHERE user_id = ? AND assessment_version_id = ? AND status = 'approved'
           AND eligible_from <= ? AND eligible_until > ?
-        ORDER BY id LIMIT 1`,
+        ORDER BY id LIMIT 1
+        FOR UPDATE`,
 		req.UserID, req.VersionID, req.Now, req.Now).Scan(&grantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return assessments.Started{}, assessments.ErrNoAttendance

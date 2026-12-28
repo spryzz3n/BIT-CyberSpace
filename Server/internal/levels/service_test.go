@@ -86,7 +86,9 @@ func (r *fakeRepo) AddFile(_ context.Context, _, _ uint64, f NewFile) (uint64, e
 	return 9, nil
 }
 
-func (r *fakeRepo) Delete(context.Context, uint64) ([]string, error) { return r.removed, r.err }
+func (r *fakeRepo) Delete(context.Context, uint64, uint64, time.Time) ([]string, error) {
+	return r.removed, r.err
+}
 
 func (r *fakeRepo) File(context.Context, uint64, uint64, uint64) (File, error) {
 	return File{Name: "notes.txt", StoredName: r.removed[0]}, r.err

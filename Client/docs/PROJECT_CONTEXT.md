@@ -23,7 +23,9 @@ A user has one role and cannot open the other role's pages. There is no separate
 - An answer is right or wrong; matching ignores case and surrounding spaces. Submissions are limited to 20 per minute per attempt.
 - A student who does not pass, or whose attempt is revoked, waits 24 hours before retaking the level.
 - A question's lab image must already be on the server, or be built there from an uploaded `.zip`. This is checked when the question is saved and again when the level is published.
-- A built level can be edited only as a draft. Once a student has been admitted to it or taken it, it can no longer be unpublished or deleted.
+- A built level can be edited only as a draft, so a published one is unpublished first. Nobody can start it until it is published again.
+- If students have taken the level, unpublishing copies it to a new version. Attempts, even those still running, keep the version they were taken with.
+- A built level can be deleted unless a student is taking it at that moment. If it has student records, those stay and only the level disappears.
 
 ### Student status
 

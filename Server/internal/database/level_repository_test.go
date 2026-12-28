@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -171,11 +172,6 @@ func TestBuiltLevelIsDealtScoredAndLocked(t *testing.T) {
 	if err != nil || summary.Result != "passed" || summary.Score != maxScore {
 		t.Fatalf("Finish() = %+v, %v; want passed with %v", summary, err, maxScore)
 	}
-
-	// Once sat, the level can neither be unpublished nor deleted.
-	if err := f.levels.Unpublish(ctx, f.flow.admin, levelID); !errors.Is(err, levels.ErrInUse) {
-		t.Fatalf("Unpublish() after an attempt = %v; want ErrInUse", err)
-	}
 }
 
 func TestEditingAnswersKeepsOrReplacesDigests(t *testing.T) {
@@ -328,5 +324,206 @@ func TestBuilderRefusesImportedLevelAndBadInput(t *testing.T) {
 	bank, _ := flow.service.QuestionBank(ctx)
 	if len(bank) != 1 {
 		t.Fatalf("catalogue has %d assessments; want only Level 1 while Level 2 is a draft", len(bank))
+	}
+}
+
+func TestEditingATakenLevelStartsANewVersion(t *testing.T) {
+	f := newBuilderFixture(t, 0)
+	ctx := context.Background()
+	builds := NewBuildRepository(f.flow.db)
+	buildID, err := builds.Create(ctx, f.flow.admin.UserID, "web", strings.Repeat("a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	build, _ := builds.Get(ctx, buildID)
+	inUse := func() bool {
+		t.Helper()
+		b, err := builds.Get(ctx, buildID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.InUse
+	}
+
+	levelID := f.level(t, 1, 50)
+	oldID := f.question(t, levelID, build.Image, answer("Password", "old-secret", 10), answer("Flag", "FLAG{old}", 10))
+	if _, err := f.levels.UploadFile(ctx, f.flow.admin, levelID, oldID, "notes.txt", strings.NewReader("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.levels.Publish(ctx, f.flow.admin, levelID); err != nil {
+		t.Fatal(err)
+	}
+	userID, attemptID := f.flow.started(t, "ola")
+	oldView, err := f.flow.service.Attempt(ctx, userID, attemptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Unpublished while a student is still taking it.
+	if err := f.levels.Unpublish(ctx, f.flow.admin, levelID); err != nil {
+		t.Fatalf("Unpublish() after an attempt = %v", err)
+	}
+	level, err := f.levels.Get(ctx, levelID)
+	if err != nil || level.Status != levels.StatusDraft || level.Attempts != 1 || len(level.Questions) != 1 {
+		t.Fatalf("Get() = %+v, %v; want a draft copy that counts the attempt", level, err)
+	}
+	copied := level.Questions[0]
+	if copied.ID == oldID || copied.Image != build.Image || copied.Marks != 20 || len(copied.Answers) != 2 ||
+		len(copied.Files) != 1 || !copied.Files[0].Present {
+		t.Fatalf("copied question = %+v", copied)
+	}
+
+	// Everything about the copy changes: prompt, an answer, image and file.
+	if err := f.levels.UpdateQuestion(ctx, f.flow.admin, levelID, copied.ID, levels.QuestionInput{
+		Prompt: "Rewritten",
+		Answers: []levels.AnswerInput{
+			{ID: copied.Answers[0].ID, Prompt: "Password", Answer: "new-secret", Marks: 30},
+			{ID: copied.Answers[1].ID, Prompt: "Flag", Marks: 10}, // answer kept
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.levels.DeleteFile(ctx, f.flow.admin, levelID, copied.ID, copied.Files[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(f.filesDir); len(entries) != 1 {
+		t.Fatalf("files on disk = %d; want the one the running attempt still needs", len(entries))
+	}
+	if !inUse() {
+		t.Fatal("the image of a running attempt is not in use")
+	}
+
+	// The running attempt is untouched, and still accepts its own answers.
+	view, err := f.flow.service.Attempt(ctx, userID, attemptID)
+	if err != nil || view.Version != 1 || len(view.Questions) != 1 || view.Questions[0].ID != oldID ||
+		view.Questions[0].Prompt != oldView.Questions[0].Prompt || view.MaxScore != 20 {
+		t.Fatalf("running attempt = %+v, %v; want version 1 unchanged", view, err)
+	}
+	if _, _, err := f.flow.service.File(ctx, userID, attemptID, view.Questions[0].Files[0].ID); err != nil {
+		t.Fatalf("File() of the version taken = %v", err)
+	}
+	for _, flag := range view.Questions[0].Flags {
+		value := map[string]string{"Password": "old-secret", "Flag": "FLAG{old}"}[flag.Prompt]
+		if result, err := f.flow.service.Submit(ctx, userID, attemptID, flag.ID, value); err != nil || !result.Correct {
+			t.Fatalf("Submit(%s) = %+v, %v", flag.Prompt, result, err)
+		}
+	}
+	if summary, err := f.flow.service.Finish(ctx, userID, attemptID); err != nil || summary.Result != "passed" {
+		t.Fatalf("Finish() = %+v, %v", summary, err)
+	}
+	if inUse() {
+		t.Fatal("the image is still in use by a version kept only for the record")
+	}
+
+	// The next student gets the new version.
+	if err := f.levels.Publish(ctx, f.flow.admin, levelID); err != nil {
+		t.Fatalf("Publish() of version 2 = %v", err)
+	}
+	next, nextAttempt := f.flow.started(t, "ben")
+	view, err = f.flow.service.Attempt(ctx, next, nextAttempt)
+	if err != nil || view.Version != 2 || view.MaxScore != 40 || view.Questions[0].Prompt != "Rewritten" {
+		t.Fatalf("new attempt = %+v, %v; want version 2", view, err)
+	}
+	for _, flag := range view.Questions[0].Flags {
+		value := map[string]string{"Password": "new-secret", "Flag": "FLAG{old}"}[flag.Prompt]
+		if result, err := f.flow.service.Submit(ctx, next, nextAttempt, flag.ID, value); err != nil || !result.Correct {
+			t.Fatalf("Submit(%s) to version 2 = %+v, %v", flag.Prompt, result, err)
+		}
+	}
+
+	// Administrators see each attempt with the questions it was taken with.
+	record, err := f.flow.service.AdminAttempt(ctx, attemptID)
+	if err != nil || record.Version != 1 || record.Questions[0].Prompt != oldView.Questions[0].Prompt {
+		t.Fatalf("AdminAttempt() = %+v, %v", record, err)
+	}
+}
+
+func TestDeletingAPublishedLevel(t *testing.T) {
+	f := newBuilderFixture(t, 0)
+	ctx := context.Background()
+	levelID := f.level(t, 1, 50)
+	questionID := f.question(t, levelID, "", answer("Flag", "x", 10))
+	if _, err := f.levels.UploadFile(ctx, f.flow.admin, levelID, questionID, "a.txt", strings.NewReader("a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.levels.Publish(ctx, f.flow.admin, levelID); err != nil {
+		t.Fatal(err)
+	}
+	userID, attemptID := f.flow.started(t, "ola")
+	if err := f.levels.Delete(ctx, f.flow.admin, levelID); !errors.Is(err, levels.ErrInUse) {
+		t.Fatalf("Delete() during a test = %v; want ErrInUse", err)
+	}
+	if level, err := f.levels.Get(ctx, levelID); err != nil || level.Status != levels.StatusPublished {
+		t.Fatalf("a refused deletion changed the level: %+v, %v", level, err)
+	}
+	if _, err := f.flow.service.Finish(ctx, userID, attemptID); err != nil {
+		t.Fatal(err)
+	}
+
+	// An unused draft version goes, with the file only it has.
+	if err := f.levels.Unpublish(ctx, f.flow.admin, levelID); err != nil {
+		t.Fatal(err)
+	}
+	level, _ := f.levels.Get(ctx, levelID)
+	if _, err := f.levels.UploadFile(ctx, f.flow.admin, levelID, level.Questions[0].ID, "b.txt", strings.NewReader("b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.levels.Delete(ctx, f.flow.admin, levelID); err != nil {
+		t.Fatalf("Delete() of a taken level = %v", err)
+	}
+	if entries, _ := os.ReadDir(f.filesDir); len(entries) != 1 {
+		t.Fatalf("files on disk = %d; want only the one of the version taken", len(entries))
+	}
+	if _, err := f.levels.Get(ctx, levelID); !errors.Is(err, levels.ErrNotFound) {
+		t.Fatalf("Get() after Delete() = %v; want ErrNotFound", err)
+	}
+	if err := f.levels.Delete(ctx, f.flow.admin, levelID); !errors.Is(err, levels.ErrNotFound) {
+		t.Fatalf("second Delete() = %v; want ErrNotFound", err)
+	}
+	if list, err := f.levels.List(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("List() = %+v, %v; want none", list, err)
+	}
+
+	// The student's record is complete, and nothing is left to take.
+	record, err := f.flow.service.AdminAttempt(ctx, attemptID)
+	if err != nil || record.Level != "Level 2" || len(record.Questions) != 1 {
+		t.Fatalf("AdminAttempt() after Delete() = %+v, %v", record, err)
+	}
+	overview, err := f.flow.service.Overview(ctx, userID)
+	if err != nil || overview.Assessment != nil || len(overview.History) != 1 {
+		t.Fatalf("Overview() after Delete() = %+v, %v", overview, err)
+	}
+
+	// Its place is free: new levels start again at 1, also a second time.
+	for range 2 {
+		id := f.level(t, 1, 50)
+		if level, err := f.levels.Get(ctx, id); err != nil || level.Sequence != 1 {
+			t.Fatalf("new level = %+v, %v; want place 1", level, err)
+		}
+		f.question(t, id, "", answer("Flag", "x", 10))
+		if err := f.levels.Publish(ctx, f.flow.admin, id); err != nil {
+			t.Fatal(err)
+		}
+		student, attempt := f.flow.started(t, "student"+strconv.FormatUint(id, 10))
+		if _, err := f.flow.service.Finish(ctx, student, attempt); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.levels.Delete(ctx, f.flow.admin, id); err != nil { // published
+			t.Fatal(err)
+		}
+	}
+
+	// Without student records, a published level is removed completely.
+	id := f.level(t, 1, 50)
+	f.question(t, id, "", answer("Flag", "x", 10))
+	if err := f.levels.Publish(ctx, f.flow.admin, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.levels.Delete(ctx, f.flow.admin, id); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := f.flow.db.QueryRow(`SELECT COUNT(*) FROM levels WHERE id = ?`, id).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("rows left of an untaken level = %d, %v", left, err)
 	}
 }
