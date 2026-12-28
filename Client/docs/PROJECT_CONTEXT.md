@@ -20,6 +20,7 @@ A user has one role and cannot open the other role's pages. There is no separate
 - An administrator starts the test. The timer starts at that moment and the server owns it.
 - **Level 1** was imported. It deals one random Wireshark and one random Nmap question and has a fixed pass score.
 - **Built levels** deal a set number of random scenario questions. The pass mark is a percentage of the marks dealt.
+- Any question of a built level can be made a default, which is always dealt, or omitted, for all students or for chosen ones. A student's own setting beats the one for everyone. The rest are dealt at random. This can be changed on a published level and applies to tests started afterwards.
 - An answer is right or wrong; matching ignores case and surrounding spaces. Submissions are limited to 20 per minute per attempt.
 - A student who does not pass, or whose attempt is revoked, waits 24 hours before retaking the level.
 - A question's lab image must already be on the server, or be built there from an uploaded `.zip`. This is checked when the question is saved and again when the level is published.

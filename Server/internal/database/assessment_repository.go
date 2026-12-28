@@ -452,7 +452,8 @@ type dealtRow struct {
 
 // dealQuestions picks the attempt's questions. Level 1 deals one random
 // question per pool and is out of the version's total. A built level deals
-// questions_per_attempt random questions; its maximum is their marks and its
+// questions_per_attempt questions: those that are default for the student,
+// then random ones, never those omitted for them. Its maximum is their marks and its
 // pass mark is pass_percent of that, so passScore is nil only for Level 1.
 func dealQuestions(ctx context.Context, tx *sql.Tx, req assessments.StartRequest) ([]dealtRow, float64, any, error) {
 	var perAttempt sql.NullInt64
@@ -502,10 +503,15 @@ func dealQuestions(ctx context.Context, tx *sql.Tx, req assessments.StartRequest
 	}
 
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, code, lab_template_version_id FROM assessment_questions
-        WHERE assessment_version_id = ? AND parent_question_id IS NULL
-        ORDER BY RAND() LIMIT ?`,
-		req.VersionID, perAttempt.Int64)
+		`SELECT q.id, q.code, q.lab_template_version_id
+        FROM assessment_questions q
+        LEFT JOIN question_rules own ON own.question_id = q.id AND own.user_id = ?
+        LEFT JOIN question_rules everyone ON everyone.question_id = q.id AND everyone.user_id IS NULL
+        WHERE q.assessment_version_id = ? AND q.parent_question_id IS NULL
+          AND COALESCE(own.action, everyone.action, '') <> 'omit'
+        ORDER BY COALESCE(own.action, everyone.action, '') = 'default' DESC, RAND()
+        LIMIT ?`,
+		req.UserID, req.VersionID, perAttempt.Int64)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -514,7 +520,7 @@ func dealQuestions(ctx context.Context, tx *sql.Tx, req assessments.StartRequest
 		return nil, 0, nil, err
 	}
 	if int64(len(dealt)) < perAttempt.Int64 {
-		return nil, 0, nil, fmt.Errorf("the assessment has %d questions; %d are dealt", len(dealt), perAttempt.Int64)
+		return nil, 0, nil, fmt.Errorf("the assessment has %d questions for this student; %d are dealt", len(dealt), perAttempt.Int64)
 	}
 
 	ids := make([]uint64, len(dealt))

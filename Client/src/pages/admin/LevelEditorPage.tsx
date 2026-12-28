@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Box, Download, FileUp, History, Lock, Pencil, Plus, Rocket, Trash2, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Box, Download, FileUp, History, Lock, Pencil, Plus, Rocket, Trash2, Undo2, UserCheck } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
@@ -8,10 +8,11 @@ import { BusyLabel, EmptyState, ErrorState, LoadingSkeleton } from '../../compon
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/Toast'
 import { LevelSettingsForm, QuestionForm } from '../../features/levels/LevelForms'
+import { QuestionRulesForm } from '../../features/levels/QuestionRulesForm'
 import { formatBytes } from '../../lib/assessment'
 import { errorMessage } from '../../services/api'
 import { levelsApi } from '../../services/levels'
-import type { Level, LevelQuestion } from '../../types/levels'
+import type { Level, LevelQuestion, QuestionRule } from '../../types/levels'
 
 type Pending = { kind: 'publish' | 'unpublish' | 'delete' } | { kind: 'deleteQuestion'; question: LevelQuestion }
 type Editing = { question?: LevelQuestion } | null
@@ -21,10 +22,12 @@ export function LevelEditorPage() {
   const [level, setLevel] = useState<Level | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Editing>(null)
+  const [ruling, setRuling] = useState<LevelQuestion | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const navigate = useNavigate()
   const { notify } = useToast()
   const closeEditor = useCallback(() => setEditing(null), [])
+  const closeRules = useCallback(() => setRuling(null), [])
   const cancelPending = useCallback(() => setPending(null), [])
 
   const load = useCallback(() => {
@@ -53,10 +56,14 @@ export function LevelEditorPage() {
 
   const questions = level.questions ?? []
   const editable = level.built && level.status === 'draft'
-  const marks = questions.map((q) => q.marks).sort((a, b) => b - a)
   const dealt = level.questionsPerAttempt
-  const highest = marks.slice(0, dealt).reduce((a, b) => a + b, 0)
-  const lowest = marks.slice(-dealt).reduce((a, b) => a + b, 0)
+  // What a student without rules of their own can be dealt.
+  const fixed = questions.filter((q) => q.rules.default.for === 'all').map((q) => q.marks)
+  const random = questions.filter((q) => q.rules.default.for !== 'all' && q.rules.omit.for !== 'all').map((q) => q.marks).sort((a, b) => b - a)
+  const left = Math.max(0, dealt - fixed.length)
+  const sum = (marks: number[]) => marks.reduce((a, b) => a + b, 0)
+  const highest = sum(fixed) + sum(random.slice(0, left))
+  const lowest = sum(fixed) + (left ? sum(random.slice(-left)) : 0)
   const ready = questions.length >= dealt && questions.every((q) => q.answers.length > 0)
   const missingFiles = questions.flatMap((q) => q.files.filter((f) => !f.present))
 
@@ -156,6 +163,7 @@ export function LevelEditorPage() {
               editable={editable}
               onEdit={() => setEditing({ question })}
               onDelete={() => setPending({ kind: 'deleteQuestion', question })}
+              onRules={() => setRuling(question)}
               onUpload={(file) => run(() => levelsApi.uploadFile(level.id, question.id, file), `${file.name} uploaded.`)}
               onRemoveFile={(fileId) => run(() => levelsApi.removeFile(level.id, question.id, fileId), 'File removed.')}
             />
@@ -181,6 +189,23 @@ export function LevelEditorPage() {
                 id ? 'Question saved.' : 'Question added.',
               )
               if (saved) setEditing(null)
+            }}
+          />
+        )}
+      </Drawer>
+
+      <Drawer
+        open={ruling !== null}
+        title={ruling ? `Default or omit ${ruling.code}` : ''}
+        description={`Each student gets ${dealt} question(s). Changes apply to tests started after you save.`}
+        onClose={closeRules}
+      >
+        {ruling && (
+          <QuestionRulesForm
+            initial={ruling.rules}
+            onCancel={closeRules}
+            onSubmit={async (input) => {
+              if (await run(() => levelsApi.setRules(level.id, ruling.id, input), 'Options saved.')) setRuling(null)
             }}
           />
         )}
@@ -229,6 +254,7 @@ function QuestionCard({
   editable,
   onEdit,
   onDelete,
+  onRules,
   onUpload,
   onRemoveFile,
 }: {
@@ -237,6 +263,7 @@ function QuestionCard({
   editable: boolean
   onEdit: () => void
   onDelete: () => void
+  onRules: () => void
   onUpload: (file: File) => Promise<boolean>
   onRemoveFile: (fileId: number) => Promise<boolean>
 }) {
@@ -253,12 +280,20 @@ function QuestionCard({
         ) : (
           <span className="text-sm text-muted">No lab</span>
         )}
-        {editable && (
-          <div className="ml-auto flex gap-1">
-            <Button variant="ghost" onClick={onEdit} aria-label={`Edit ${question.code}`}><Pencil className="h-4 w-4" /></Button>
-            <Button variant="ghost" onClick={onDelete} aria-label={`Delete ${question.code}`}><Trash2 className="h-4 w-4" /></Button>
-          </div>
-        )}
+        <RuleBadge label="Default" tone="success" rule={question.rules.default} />
+        <RuleBadge label="Omitted" tone="warning" rule={question.rules.omit} />
+        <div className="ml-auto flex gap-1">
+          {/* Also on published levels: this does not change the question. */}
+          {level.built && (
+            <Button variant="ghost" onClick={onRules} aria-label={`Default or omit ${question.code}`}><UserCheck className="h-4 w-4" />Default / omit</Button>
+          )}
+          {editable && (
+            <>
+              <Button variant="ghost" onClick={onEdit} aria-label={`Edit ${question.code}`}><Pencil className="h-4 w-4" /></Button>
+              <Button variant="ghost" onClick={onDelete} aria-label={`Delete ${question.code}`}><Trash2 className="h-4 w-4" /></Button>
+            </>
+          )}
+        </div>
       </header>
       <div className="space-y-4 p-4 text-sm sm:px-5">
         <p className="whitespace-pre-line text-strong">{question.prompt}</p>
@@ -306,6 +341,15 @@ function QuestionCard({
         </div>
       </div>
     </article>
+  )
+}
+
+function RuleBadge({ label, tone, rule }: { label: string; tone: 'success' | 'warning'; rule: QuestionRule }) {
+  if (rule.for === 'off') return null
+  return (
+    <span title={rule.students.map((s) => s.name).join(', ') || undefined}>
+      <StatusBadge tone={tone}>{label}: {rule.for === 'all' ? 'all students' : `${rule.students.length} student(s)`}</StatusBadge>
+    </span>
   )
 }
 

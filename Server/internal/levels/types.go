@@ -2,7 +2,8 @@
 // bank of scenario questions, each with its answers and their marks, an
 // optional lab image, and optional files to download. A student sitting the
 // level is dealt QuestionsPerAttempt random questions and passes at
-// PassPercent of the marks of the questions dealt to them.
+// PassPercent of the marks of the questions dealt to them. Rules can make a
+// question always or never dealt, to everyone or to chosen students.
 //
 // A level is edited only while it is a draft. Publishing it adds it to the
 // student catalogue after the levels before it, and unpublishing makes it a
@@ -76,6 +77,7 @@ type Question struct {
 	Marks   float64  `json:"marks"`
 	Answers []Answer `json:"answers"`
 	Files   []File   `json:"files"`
+	Rules   Rules    `json:"rules"`
 }
 
 // Answer is one answer slot of a question, without its expected value.
@@ -155,6 +157,9 @@ type Repository interface {
 	UpdateQuestion(ctx context.Context, adminID, levelID, questionID uint64, in QuestionInput) error
 	// DeleteQuestion returns the stored names of files nothing uses any more.
 	DeleteQuestion(ctx context.Context, levelID, questionID uint64) ([]string, error)
+	// SetQuestionRules replaces who is always or never dealt the question,
+	// on a draft or published level.
+	SetQuestionRules(ctx context.Context, adminID, levelID, questionID uint64, in RulesInput) error
 
 	AddFile(ctx context.Context, adminID, levelID uint64, f NewFile) (uint64, error)
 	// DeleteFile returns the stored name if nothing uses the file any more.

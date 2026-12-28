@@ -12,6 +12,7 @@ const draft = (patch: Record<string, unknown> = {}) => ({
 const question = (id: number, marks: number, image = '') => ({
   id, code: `q-0${id}`, prompt: `Scenario ${id}`, image, marks,
   answers: [{ id: id * 10, prompt: 'Flag', marks }], files: [],
+  rules: { default: { for: 'off', students: [] }, omit: { for: 'off', students: [] } },
 })
 
 describe('level builder', () => {

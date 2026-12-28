@@ -185,7 +185,10 @@ func (r *LevelRepository) Get(ctx context.Context, levelID uint64) (levels.Level
 			l.Questions[i].Files = append(l.Questions[i].Files, f)
 		}
 	}
-	return l, files.Err()
+	if err := files.Err(); err != nil {
+		return levels.Level{}, err
+	}
+	return l, r.loadRules(ctx, versionID, l.Questions, index)
 }
 
 func (r *LevelRepository) Create(ctx context.Context, adminID uint64, in levels.LevelInput) (uint64, error) {
@@ -362,6 +365,13 @@ func (r *LevelRepository) Publish(ctx context.Context, levelID uint64, now time.
 		case unanswered > 0:
 			return fmt.Errorf("%w: %d question(s) have no answers", levels.ErrNotReady, unanswered)
 		}
+		problem, err := dealingProblem(ctx, tx, d, true)
+		if err != nil {
+			return err
+		}
+		if problem != "" {
+			return fmt.Errorf("%w: %s", levels.ErrNotReady, problem)
+		}
 
 		// The version's total is the highest maximum a student can be
 		// dealt; each attempt stores its own maximum and pass mark.
@@ -392,7 +402,7 @@ func (r *LevelRepository) Publish(ctx context.Context, levelID uint64, now time.
 			d.versionID, d.assessmentID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE levels SET status = 'published' WHERE id = ?`, levelID)
+		_, err = tx.ExecContext(ctx, `UPDATE levels SET status = 'published' WHERE id = ?`, levelID)
 		return err
 	})
 }
@@ -453,7 +463,7 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 }
 
 // copyVersion adds the next version of an assessment as a draft with the same
-// settings, questions, answers and files. Question codes are unique within a
+// settings, questions, answers, files and rules. Question codes are unique within a
 // version, so they match a copy to its original.
 func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) error {
 	copyID, err := insertedID(tx.ExecContext(ctx,
@@ -503,6 +513,12 @@ func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) err
         JOIN assessment_questions nq ON nq.assessment_version_id = ? AND nq.code = q.code
         WHERE q.assessment_version_id = ?
         ORDER BY f.id`,
+		`INSERT INTO question_rules (question_id, user_id, action, created_by, created_at)
+        SELECT nq.id, r.user_id, r.action, r.created_by, r.created_at
+        FROM question_rules r
+        JOIN assessment_questions q ON q.id = r.question_id
+        JOIN assessment_questions nq ON nq.assessment_version_id = ? AND nq.code = q.code
+        WHERE q.assessment_version_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, copyID, versionID); err != nil {
 			return err
