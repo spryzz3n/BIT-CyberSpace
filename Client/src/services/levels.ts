@@ -1,5 +1,5 @@
 import { apiBase, apiRequest } from './api'
-import type { LabImages, Level, LevelInput, QuestionInput } from '../types/levels'
+import type { LabImages, Level, LevelInput, QuestionInput, QuestionRulesInput } from '../types/levels'
 
 const base = '/api/v1/admin/levels'
 
@@ -20,6 +20,8 @@ export const levelsApi = {
     apiRequest<Level>(`${base}/${levelId}/questions/${questionId}`, { method: 'PUT', body: input }),
   removeQuestion: (levelId: number, questionId: number) =>
     apiRequest<Level>(`${base}/${levelId}/questions/${questionId}`, { method: 'DELETE' }),
+  setRules: (levelId: number, questionId: number, input: QuestionRulesInput) =>
+    apiRequest<Level>(`${base}/${levelId}/questions/${questionId}/rules`, { method: 'PUT', body: input }),
   uploadFile: (levelId: number, questionId: number, file: File) => {
     const form = new FormData()
     form.append('file', file)

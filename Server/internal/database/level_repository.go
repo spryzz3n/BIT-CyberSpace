@@ -30,7 +30,8 @@ func NewLevelRepository(db *sql.DB) *LevelRepository {
 }
 
 // levelColumns and levelFrom read a level through its first assessment and
-// that assessment's newest version. Scanned by scanLevel.
+// that assessment's newest version. Deleted levels kept for their student
+// records are archived and never read here. Scanned by scanLevel.
 const levelColumns = `l.id, l.sequence_no, l.name, a.title, v.instructions, v.duration_seconds,
     COALESCE(v.questions_per_attempt, 0), v.pass_percent, v.pass_score, v.total_points,
     v.status,
@@ -38,11 +39,13 @@ const levelColumns = `l.id, l.sequence_no, l.name, a.title, v.instructions, v.du
      WHERE q.assessment_version_id = v.id AND q.parent_question_id IS NULL),
     (SELECT COUNT(*) FROM attempts t
      JOIN assessment_access_grants g ON g.id = t.access_grant_id
-     WHERE g.assessment_version_id = v.id)`
+     JOIN assessment_versions gv ON gv.id = g.assessment_version_id
+     WHERE gv.assessment_id = a.id)`
 
 const levelFrom = `
     FROM levels l
     JOIN assessments a ON a.id = (SELECT MIN(a2.id) FROM assessments a2 WHERE a2.level_id = l.id)
+        AND l.status <> 'archived'
     JOIN assessment_versions v ON v.id = (
         SELECT MAX(v2.id) FROM assessment_versions v2 WHERE v2.assessment_id = a.id
     )`
@@ -182,7 +185,10 @@ func (r *LevelRepository) Get(ctx context.Context, levelID uint64) (levels.Level
 			l.Questions[i].Files = append(l.Questions[i].Files, f)
 		}
 	}
-	return l, files.Err()
+	if err := files.Err(); err != nil {
+		return levels.Level{}, err
+	}
+	return l, r.loadRules(ctx, versionID, l.Questions, index)
 }
 
 func (r *LevelRepository) Create(ctx context.Context, adminID uint64, in levels.LevelInput) (uint64, error) {
@@ -196,7 +202,7 @@ func (r *LevelRepository) Create(ctx context.Context, adminID uint64, in levels.
 	// rejects a concurrent create that read the same maximum.
 	var sequence int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM levels`).Scan(&sequence); err != nil {
+		`SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM levels WHERE status <> 'archived'`).Scan(&sequence); err != nil {
 		return 0, err
 	}
 	slug, err := freeSlug(ctx, tx, in.Name)
@@ -247,42 +253,96 @@ func (r *LevelRepository) Update(ctx context.Context, levelID uint64, in levels.
 	})
 }
 
-func (r *LevelRepository) Delete(ctx context.Context, levelID uint64) ([]string, error) {
-	var stored []string
-	err := r.inDraft(ctx, levelID, func(tx *sql.Tx, d draft) error {
-		// Grants keep the version for the record, even revoked ones.
-		var grants int
-		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM assessment_access_grants WHERE assessment_version_id = ?`,
-			d.versionID).Scan(&grants); err != nil {
-			return err
+func (r *LevelRepository) Delete(ctx context.Context, adminID, levelID uint64, now time.Time) ([]string, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	d, err := lockLevel(ctx, tx, levelID)
+	if err != nil {
+		return nil, err
+	}
+	// Withdrawn first, so no test of the level can start after the count.
+	if err := revokeAttendance(ctx, tx, adminID, d.assessmentID, "Level deleted", now); err != nil {
+		return nil, err
+	}
+	var running int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM attempts t
+        JOIN assessment_access_grants g ON g.id = t.access_grant_id
+        JOIN assessment_versions v ON v.id = g.assessment_version_id
+        WHERE v.assessment_id = ? AND t.status IN ('starting', 'in_progress')
+        FOR SHARE`,
+		d.assessmentID).Scan(&running); err != nil {
+		return nil, err
+	}
+	if running > 0 {
+		return nil, levels.ErrInUse
+	}
+
+	// Versions students were admitted to stay for the record; the others go
+	// with their questions, answers, validators and files.
+	const unrecorded = `assessment_id = ? AND NOT EXISTS (
+        SELECT 1 FROM assessment_access_grants g WHERE g.assessment_version_id = v.id)`
+	stored, err := storedNames(ctx, tx,
+		`SELECT DISTINCT f.stored_name FROM question_files f
+        JOIN assessment_questions q ON q.id = f.question_id
+        JOIN assessment_versions v ON v.id = q.assessment_version_id
+        WHERE v.`+unrecorded, d.assessmentID)
+	if err != nil {
+		return nil, err
+	}
+	for _, statement := range []string{
+		`UPDATE assessments SET status = 'draft', current_version_id = NULL WHERE id = ?`,
+		`UPDATE assessment_versions SET status = 'retired' WHERE assessment_id = ? AND status = 'published'`,
+		`DELETE v FROM assessment_versions v WHERE v.` + unrecorded,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, d.assessmentID); err != nil {
+			return nil, err
 		}
-		if grants > 0 {
-			return levels.ErrInUse
+	}
+	if stored, err = unusedFiles(ctx, tx, stored); err != nil {
+		return nil, err
+	}
+
+	var kept int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM assessment_versions WHERE assessment_id = ?`, d.assessmentID).Scan(&kept); err != nil {
+		return nil, err
+	}
+	if kept > 0 {
+		// Its place in the order becomes free for a new level. Places are
+		// unique, so archived levels take them from the top down.
+		_, err = tx.ExecContext(ctx,
+			`UPDATE levels l
+            JOIN (SELECT COALESCE(MIN(sequence_no), 65536) - 1 AS place
+                  FROM levels WHERE status = 'archived') free
+            SET l.status = 'archived', l.sequence_no = free.place
+            WHERE l.id = ?`, levelID)
+	} else {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM assessments WHERE id = ?`, d.assessmentID); err != nil {
+			return nil, err
 		}
-		var err error
-		if stored, err = storedNames(ctx, tx,
-			`SELECT f.stored_name FROM question_files f
-            JOIN assessment_questions q ON q.id = f.question_id
-            WHERE q.assessment_version_id = ?`, d.versionID); err != nil {
-			return err
-		}
-		// Questions, answers, validators and files go with the version.
-		for _, statement := range []struct {
-			query string
-			id    uint64
-		}{
-			{`DELETE FROM assessment_versions WHERE id = ?`, d.versionID},
-			{`DELETE FROM assessments WHERE id = ?`, d.assessmentID},
-			{`DELETE FROM levels WHERE id = ?`, levelID},
-		} {
-			if _, err := tx.ExecContext(ctx, statement.query, statement.id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return stored, err
+		_, err = tx.ExecContext(ctx, `DELETE FROM levels WHERE id = ?`, levelID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return stored, tx.Commit()
+}
+
+// revokeAttendance withdraws attendance taken but not yet used, for every
+// version of an assessment.
+func revokeAttendance(ctx context.Context, tx *sql.Tx, adminID, assessmentID uint64, reason string, now time.Time) error {
+	_, err := tx.ExecContext(ctx,
+		`UPDATE assessment_access_grants g
+        JOIN assessment_versions v ON v.id = g.assessment_version_id
+        SET g.status = 'revoked', g.revoked_by = ?, g.revoked_at = ?, g.revocation_reason = ?
+        WHERE v.assessment_id = ? AND g.status = 'approved'`,
+		adminID, now, reason, assessmentID)
+	return err
 }
 
 func (r *LevelRepository) Publish(ctx context.Context, levelID uint64, now time.Time) error {
@@ -304,6 +364,13 @@ func (r *LevelRepository) Publish(ctx context.Context, levelID uint64, now time.
 				levels.ErrNotReady, d.perAttempt, questions)
 		case unanswered > 0:
 			return fmt.Errorf("%w: %d question(s) have no answers", levels.ErrNotReady, unanswered)
+		}
+		problem, err := dealingProblem(ctx, tx, d, true)
+		if err != nil {
+			return err
+		}
+		if problem != "" {
+			return fmt.Errorf("%w: %s", levels.ErrNotReady, problem)
 		}
 
 		// The version's total is the highest maximum a student can be
@@ -335,7 +402,7 @@ func (r *LevelRepository) Publish(ctx context.Context, levelID uint64, now time.
 			d.versionID, d.assessmentID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE levels SET status = 'published' WHERE id = ?`, levelID)
+		_, err = tx.ExecContext(ctx, `UPDATE levels SET status = 'published' WHERE id = ?`, levelID)
 		return err
 	})
 }
@@ -354,32 +421,37 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 	if d.status != levels.StatusPublished {
 		return fmt.Errorf("%w: the level is not published", levels.ErrInvalidInput)
 	}
+	// Attendance taken for the level must not start it once republished. It
+	// is withdrawn first, so no test can start after the count.
+	if err := revokeAttendance(ctx, tx, adminID, d.assessmentID, "Level unpublished", now); err != nil {
+		return err
+	}
 	var attempts int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM attempts t
         JOIN assessment_access_grants g ON g.id = t.access_grant_id
-        WHERE g.assessment_version_id = ?`,
+        WHERE g.assessment_version_id = ?
+        FOR SHARE`,
 		d.versionID).Scan(&attempts); err != nil {
 		return err
 	}
-	if attempts > 0 {
-		return levels.ErrInUse
-	}
 
-	// Attendance taken for the level must not start it once republished.
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE assessment_access_grants
-        SET status = 'revoked', revoked_by = ?, revoked_at = ?, revocation_reason = 'Level unpublished'
-        WHERE assessment_version_id = ? AND status = 'approved'`,
-		adminID, now, d.versionID); err != nil {
-		return err
-	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE assessments SET status = 'draft', current_version_id = NULL WHERE id = ?`,
 		d.assessmentID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx,
+	if attempts > 0 {
+		// Attempts keep the version they were taken with, even those still
+		// running, and the changes go to a copy.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE assessment_versions SET status = 'retired' WHERE id = ?`, d.versionID); err != nil {
+			return err
+		}
+		if err := copyVersion(ctx, tx, adminID, d.versionID); err != nil {
+			return err
+		}
+	} else if _, err := tx.ExecContext(ctx,
 		`UPDATE assessment_versions SET status = 'draft', published_at = NULL WHERE id = ?`,
 		d.versionID); err != nil {
 		return err
@@ -388,6 +460,71 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 		return err
 	}
 	return tx.Commit()
+}
+
+// copyVersion adds the next version of an assessment as a draft with the same
+// settings, questions, answers, files and rules. Question codes are unique within a
+// version, so they match a copy to its original.
+func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) error {
+	copyID, err := insertedID(tx.ExecContext(ctx,
+		`INSERT INTO assessment_versions
+        (assessment_id, version_no, instructions, duration_seconds, pass_score, pass_percent,
+         total_points, max_attempts, questions_per_attempt, status, created_by)
+        SELECT v.assessment_id,
+               (SELECT MAX(n.version_no) + 1 FROM assessment_versions n WHERE n.assessment_id = v.assessment_id),
+               v.instructions, v.duration_seconds, 0, v.pass_percent,
+               0, v.max_attempts, v.questions_per_attempt, 'draft', ?
+        FROM assessment_versions v WHERE v.id = ?`,
+		adminID, versionID))
+	if err != nil {
+		return err
+	}
+	for _, statement := range []string{
+		`INSERT INTO assessment_questions
+        (assessment_version_id, code, prompt, answer_type, pool, lab_template_version_id,
+         points, max_submissions, sequence_no, is_required, metadata_json)
+        SELECT ?, code, prompt, answer_type, pool, lab_template_version_id,
+               points, max_submissions, sequence_no, is_required, metadata_json
+        FROM assessment_questions
+        WHERE assessment_version_id = ? AND parent_question_id IS NULL
+        ORDER BY id`,
+		`INSERT INTO assessment_questions
+        (assessment_version_id, parent_question_id, code, prompt, answer_type,
+         points, max_submissions, sequence_no, is_required, metadata_json)
+        SELECT np.assessment_version_id, np.id, c.code, c.prompt, c.answer_type,
+               c.points, c.max_submissions, c.sequence_no, c.is_required, c.metadata_json
+        FROM assessment_questions c
+        JOIN assessment_questions p ON p.id = c.parent_question_id
+        JOIN assessment_questions np ON np.assessment_version_id = ? AND np.code = p.code
+        WHERE c.assessment_version_id = ?
+        ORDER BY c.id`,
+		`INSERT INTO answer_validators
+        (question_id, sequence_no, validator_type, expected_hmac, validator_config)
+        SELECT nq.id, a.sequence_no, a.validator_type, a.expected_hmac, a.validator_config
+        FROM answer_validators a
+        JOIN assessment_questions q ON q.id = a.question_id
+        JOIN assessment_questions nq ON nq.assessment_version_id = ? AND nq.code = q.code
+        WHERE q.assessment_version_id = ?`,
+		`INSERT INTO question_files
+        (question_id, stored_name, original_name, size_bytes, sha256, created_by, created_at)
+        SELECT nq.id, f.stored_name, f.original_name, f.size_bytes, f.sha256, f.created_by, f.created_at
+        FROM question_files f
+        JOIN assessment_questions q ON q.id = f.question_id
+        JOIN assessment_questions nq ON nq.assessment_version_id = ? AND nq.code = q.code
+        WHERE q.assessment_version_id = ?
+        ORDER BY f.id`,
+		`INSERT INTO question_rules (question_id, user_id, action, created_by, created_at)
+        SELECT nq.id, r.user_id, r.action, r.created_by, r.created_at
+        FROM question_rules r
+        JOIN assessment_questions q ON q.id = r.question_id
+        JOIN assessment_questions nq ON nq.assessment_version_id = ? AND nq.code = q.code
+        WHERE q.assessment_version_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, copyID, versionID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *LevelRepository) CreateQuestion(ctx context.Context, adminID, levelID uint64, in levels.QuestionInput) (uint64, error) {
@@ -450,7 +587,10 @@ func (r *LevelRepository) DeleteQuestion(ctx context.Context, levelID, questionI
 			return err
 		}
 		// Answers, their validators and the files' rows cascade.
-		_, err = tx.ExecContext(ctx, `DELETE FROM assessment_questions WHERE id = ?`, questionID)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM assessment_questions WHERE id = ?`, questionID); err != nil {
+			return err
+		}
+		stored, err = unusedFiles(ctx, tx, stored)
 		return err
 	})
 	return stored, err
@@ -473,15 +613,17 @@ func (r *LevelRepository) AddFile(ctx context.Context, adminID, levelID uint64, 
 	return fileID, err
 }
 
-func (r *LevelRepository) DeleteFile(ctx context.Context, levelID, questionID, fileID uint64) (string, error) {
-	var stored string
+func (r *LevelRepository) DeleteFile(ctx context.Context, levelID, questionID, fileID uint64) ([]string, error) {
+	var stored []string
 	err := r.inDraft(ctx, levelID, func(tx *sql.Tx, d draft) error {
 		f, err := fileOf(ctx, tx, d.versionID, questionID, fileID)
 		if err != nil {
 			return err
 		}
-		stored = f.StoredName
-		_, err = tx.ExecContext(ctx, `DELETE FROM question_files WHERE id = ?`, fileID)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM question_files WHERE id = ?`, fileID); err != nil {
+			return err
+		}
+		stored, err = unusedFiles(ctx, tx, []string{f.StoredName})
 		return err
 	})
 	return stored, err
@@ -735,6 +877,23 @@ func storedNames(ctx context.Context, tx *sql.Tx, query string, id uint64) ([]st
 		names = append(names, name)
 	}
 	return names, rows.Err()
+}
+
+// unusedFiles returns the names no question records any more. Versions of a
+// level share files, so one may still be needed by another version.
+func unusedFiles(ctx context.Context, tx *sql.Tx, names []string) ([]string, error) {
+	var unused []string
+	for _, name := range names {
+		var used bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM question_files WHERE stored_name = ?)`, name).Scan(&used); err != nil {
+			return nil, err
+		}
+		if !used {
+			unused = append(unused, name)
+		}
+	}
+	return unused, nil
 }
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)

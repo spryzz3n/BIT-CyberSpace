@@ -416,6 +416,7 @@ function AttemptDetails({ attempt, onRestartLab }: { attempt: AttemptView; onRes
         <Detail label="Started" value={formatDateTime(attempt.startedAt ?? undefined)} />
         <Detail label="Deadline" value={formatDateTime(attempt.deadlineAt ?? undefined)} />
         <Detail label="Ended" value={formatDateTime(attempt.endedAt ?? undefined)} />
+        <Detail label="Level version" value={attempt.version} />
       </dl>
       {attempt.reason && <p className="rounded-lg bg-app p-3 text-secondary">{attempt.reason}</p>}
       {(attempt.questions ?? []).map((q, index) => (
@@ -423,6 +424,8 @@ function AttemptDetails({ attempt, onRestartLab }: { attempt: AttemptView; onRes
           <h3 className="font-semibold text-strong">
             {questionLabel(q, index)} · <span className="font-mono text-xs">{q.code}</span>{q.difficulty && ` · ${q.difficulty}`}
           </h3>
+          {/* As it was when taken, even if the level was edited since. */}
+          <p className="mt-2 whitespace-pre-line text-secondary">{q.prompt}</p>
           {q.hasLab && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <StatusBadge tone={labLabel(q.lab?.status).tone}>Lab {labLabel(q.lab?.status).label.toLowerCase()}</StatusBadge>

@@ -2,11 +2,13 @@
 // bank of scenario questions, each with its answers and their marks, an
 // optional lab image, and optional files to download. A student sitting the
 // level is dealt QuestionsPerAttempt random questions and passes at
-// PassPercent of the marks of the questions dealt to them.
+// PassPercent of the marks of the questions dealt to them. Rules can make a
+// question always or never dealt, to everyone or to chosen students.
 //
 // A level is edited only while it is a draft. Publishing it adds it to the
-// student catalogue after the levels before it; unpublishing is allowed
-// until the first attempt, after which the level is fixed.
+// student catalogue after the levels before it, and unpublishing makes it a
+// draft again. Once students have taken it, unpublishing starts a new version
+// instead, so each attempt keeps the questions it was taken with.
 package levels
 
 import (
@@ -27,8 +29,8 @@ var (
 	ErrPublished = errors.New("level is published")
 	// ErrReadOnly means the level was imported (Level 1), not built here.
 	ErrReadOnly = errors.New("level was not built in the level builder")
-	// ErrInUse means students have sat the level or had attendance taken
-	// for it, so it can no longer be unpublished or deleted.
+	// ErrInUse means students are taking the level right now, so it cannot
+	// be deleted.
 	ErrInUse = errors.New("level is in use")
 	// ErrNotReady means the level cannot be published yet.
 	ErrNotReady = errors.New("level is not ready to publish")
@@ -59,10 +61,11 @@ type Level struct {
 	Status              string  `json:"status"`
 	// Built is false for Level 1, which was imported and deals one question
 	// per pool; it is shown but cannot be edited here.
-	Built         bool       `json:"built"`
-	QuestionCount int        `json:"questionCount"`
-	Attempts      int        `json:"attempts"`
-	Questions     []Question `json:"questions,omitempty"`
+	Built         bool `json:"built"`
+	QuestionCount int  `json:"questionCount"`
+	// Attempts counts those of every version.
+	Attempts  int        `json:"attempts"`
+	Questions []Question `json:"questions,omitempty"`
 }
 
 // Question is one scenario of a level.
@@ -74,6 +77,7 @@ type Question struct {
 	Marks   float64  `json:"marks"`
 	Answers []Answer `json:"answers"`
 	Files   []File   `json:"files"`
+	Rules   Rules    `json:"rules"`
 }
 
 // Answer is one answer slot of a question, without its expected value.
@@ -132,27 +136,34 @@ type NewFile struct {
 }
 
 // Repository is the storage the level builder needs. Every change runs in
-// one transaction that locks the level and refuses unless it is a built
-// draft.
+// one transaction that locks the level. Changes to its content are refused
+// unless it is a built draft.
 type Repository interface {
 	List(ctx context.Context) ([]Level, error)
 	Get(ctx context.Context, levelID uint64) (Level, error)
 
 	Create(ctx context.Context, adminID uint64, in LevelInput) (uint64, error)
 	Update(ctx context.Context, levelID uint64, in LevelInput) error
-	// Delete removes a draft level and returns its files' stored names.
-	Delete(ctx context.Context, levelID uint64) ([]string, error)
+	// Delete removes a level, published or not, and returns the stored names
+	// of files nothing uses any more. A level with student records is
+	// archived instead: it leaves every list but the records stay.
+	Delete(ctx context.Context, adminID, levelID uint64, now time.Time) ([]string, error)
 	Publish(ctx context.Context, levelID uint64, now time.Time) error
+	// Unpublish makes a published level a draft. If students have taken it,
+	// the draft is a copy and the version they took stays as it was.
 	Unpublish(ctx context.Context, adminID, levelID uint64, now time.Time) error
 
 	CreateQuestion(ctx context.Context, adminID, levelID uint64, in QuestionInput) (uint64, error)
 	UpdateQuestion(ctx context.Context, adminID, levelID, questionID uint64, in QuestionInput) error
-	// DeleteQuestion returns the stored names of the question's files.
+	// DeleteQuestion returns the stored names of files nothing uses any more.
 	DeleteQuestion(ctx context.Context, levelID, questionID uint64) ([]string, error)
+	// SetQuestionRules replaces who is always or never dealt the question,
+	// on a draft or published level.
+	SetQuestionRules(ctx context.Context, adminID, levelID, questionID uint64, in RulesInput) error
 
 	AddFile(ctx context.Context, adminID, levelID uint64, f NewFile) (uint64, error)
-	// DeleteFile returns the file's stored name.
-	DeleteFile(ctx context.Context, levelID, questionID, fileID uint64) (string, error)
+	// DeleteFile returns the stored name if nothing uses the file any more.
+	DeleteFile(ctx context.Context, levelID, questionID, fileID uint64) ([]string, error)
 	File(ctx context.Context, levelID, questionID, fileID uint64) (File, error)
 }
 

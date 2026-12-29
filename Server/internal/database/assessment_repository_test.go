@@ -170,8 +170,14 @@ func (f *flowFixture) student(t *testing.T, name string) (uint64, string) {
 // started brings a student through the portal, attendance and start.
 func (f *flowFixture) started(t *testing.T, name string) (uint64, uint64) {
 	t.Helper()
-	ctx := context.Background()
 	userID, publicID := f.student(t, name)
+	return userID, f.start(t, userID, publicID)
+}
+
+// start does the same for an existing student.
+func (f *flowFixture) start(t *testing.T, userID uint64, publicID string) uint64 {
+	t.Helper()
+	ctx := context.Background()
 	if _, err := f.service.Heartbeat(ctx, userID); err != nil {
 		t.Fatalf("Heartbeat() error = %v", err)
 	}
@@ -182,7 +188,7 @@ func (f *flowFixture) started(t *testing.T, name string) (uint64, uint64) {
 	if !r[0].OK || r[0].AttemptID == nil {
 		t.Fatalf("Start() = %+v", r)
 	}
-	return userID, *r[0].AttemptID
+	return *r[0].AttemptID
 }
 
 // flagFor returns the flag of the dealt question in pool.

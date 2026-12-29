@@ -25,6 +25,33 @@ export interface LevelQuestion {
   marks: number
   answers: LevelAnswer[]
   files: LevelFile[]
+  rules: QuestionRules
+}
+
+export type RuleAudience = 'off' | 'all' | 'students'
+
+export interface RuleStudent {
+  id: string
+  name: string
+  email: string
+  registerNumber: string
+}
+
+export interface QuestionRule {
+  for: RuleAudience
+  students: RuleStudent[]
+}
+
+// Exceptions to dealing a question at random. A student named in one rule is
+// not affected by the other being set for everyone.
+export interface QuestionRules {
+  default: QuestionRule
+  omit: QuestionRule
+}
+
+export interface QuestionRulesInput {
+  default: { for: RuleAudience; studentIds: string[] }
+  omit: { for: RuleAudience; studentIds: string[] }
 }
 
 export interface Level {
@@ -40,6 +67,7 @@ export interface Level {
   // False for Level 1, which was imported and is read-only here.
   built: boolean
   questionCount: number
+  // Attempts at every version of the level.
   attempts: number
   questions?: LevelQuestion[]
 }

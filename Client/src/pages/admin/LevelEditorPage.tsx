@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Box, Download, FileUp, Lock, Pencil, Plus, Rocket, Trash2, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Box, Download, FileUp, History, Lock, Pencil, Plus, Rocket, Trash2, Undo2, UserCheck } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
@@ -8,10 +8,11 @@ import { BusyLabel, EmptyState, ErrorState, LoadingSkeleton } from '../../compon
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/Toast'
 import { LevelSettingsForm, QuestionForm } from '../../features/levels/LevelForms'
+import { QuestionRulesForm } from '../../features/levels/QuestionRulesForm'
 import { formatBytes } from '../../lib/assessment'
 import { errorMessage } from '../../services/api'
 import { levelsApi } from '../../services/levels'
-import type { Level, LevelQuestion } from '../../types/levels'
+import type { Level, LevelQuestion, QuestionRule } from '../../types/levels'
 
 type Pending = { kind: 'publish' | 'unpublish' | 'delete' } | { kind: 'deleteQuestion'; question: LevelQuestion }
 type Editing = { question?: LevelQuestion } | null
@@ -21,10 +22,12 @@ export function LevelEditorPage() {
   const [level, setLevel] = useState<Level | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Editing>(null)
+  const [ruling, setRuling] = useState<LevelQuestion | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const navigate = useNavigate()
   const { notify } = useToast()
   const closeEditor = useCallback(() => setEditing(null), [])
+  const closeRules = useCallback(() => setRuling(null), [])
   const cancelPending = useCallback(() => setPending(null), [])
 
   const load = useCallback(() => {
@@ -53,10 +56,14 @@ export function LevelEditorPage() {
 
   const questions = level.questions ?? []
   const editable = level.built && level.status === 'draft'
-  const marks = questions.map((q) => q.marks).sort((a, b) => b - a)
   const dealt = level.questionsPerAttempt
-  const highest = marks.slice(0, dealt).reduce((a, b) => a + b, 0)
-  const lowest = marks.slice(-dealt).reduce((a, b) => a + b, 0)
+  // What a student without rules of their own can be dealt.
+  const fixed = questions.filter((q) => q.rules.default.for === 'all').map((q) => q.marks)
+  const random = questions.filter((q) => q.rules.default.for !== 'all' && q.rules.omit.for !== 'all').map((q) => q.marks).sort((a, b) => b - a)
+  const left = Math.max(0, dealt - fixed.length)
+  const sum = (marks: number[]) => marks.reduce((a, b) => a + b, 0)
+  const highest = sum(fixed) + sum(random.slice(0, left))
+  const lowest = sum(fixed) + (left ? sum(random.slice(-left)) : 0)
   const ready = questions.length >= dealt && questions.every((q) => q.answers.length > 0)
   const missingFiles = questions.flatMap((q) => q.files.filter((f) => !f.present))
 
@@ -78,13 +85,11 @@ export function LevelEditorPage() {
         </div>
         {level.built && (
           <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={() => setPending({ kind: 'delete' })}><Trash2 className="h-4 w-4" />Delete level</Button>
             {level.status === 'draft' && (
-              <>
-                <Button variant="ghost" onClick={() => setPending({ kind: 'delete' })}><Trash2 className="h-4 w-4" />Delete</Button>
-                <Button disabled={!ready} onClick={() => setPending({ kind: 'publish' })}><Rocket className="h-4 w-4" />Publish</Button>
-              </>
+              <Button disabled={!ready} onClick={() => setPending({ kind: 'publish' })}><Rocket className="h-4 w-4" />Publish</Button>
             )}
-            {level.status === 'published' && level.attempts === 0 && (
+            {level.status === 'published' && (
               <Button variant="secondary" onClick={() => setPending({ kind: 'unpublish' })}><Undo2 className="h-4 w-4" />Unpublish to edit</Button>
             )}
           </div>
@@ -96,9 +101,13 @@ export function LevelEditorPage() {
       )}
       {level.built && level.status === 'published' && (
         <Notice icon={<Lock className="h-5 w-5" />}>
-          {level.attempts === 0
-            ? 'Published levels are locked so every student sits the same bank. Unpublish it to make changes; this also withdraws any attendance taken for it.'
-            : `${level.attempts} attempt(s) have been made, so this level is fixed.`}
+          Published levels are locked so every student sits the same bank. Unpublish it to make changes; this also withdraws any attendance taken for it.
+          {level.attempts > 0 && ` The ${level.attempts} attempt(s) already made keep the questions they were taken with.`}
+        </Notice>
+      )}
+      {editable && level.attempts > 0 && (
+        <Notice icon={<History className="h-5 w-5" />}>
+          Students have taken this level. Your changes apply to new attempts only; the {level.attempts} attempt(s) already made keep the questions they were taken with. Students cannot take it until you publish it again.
         </Notice>
       )}
       {missingFiles.length > 0 && (
@@ -154,6 +163,7 @@ export function LevelEditorPage() {
               editable={editable}
               onEdit={() => setEditing({ question })}
               onDelete={() => setPending({ kind: 'deleteQuestion', question })}
+              onRules={() => setRuling(question)}
               onUpload={(file) => run(() => levelsApi.uploadFile(level.id, question.id, file), `${file.name} uploaded.`)}
               onRemoveFile={(fileId) => run(() => levelsApi.removeFile(level.id, question.id, fileId), 'File removed.')}
             />
@@ -184,6 +194,23 @@ export function LevelEditorPage() {
         )}
       </Drawer>
 
+      <Drawer
+        open={ruling !== null}
+        title={ruling ? `Default or omit ${ruling.code}` : ''}
+        description={`Each student gets ${dealt} question(s). Changes apply to tests started after you save.`}
+        onClose={closeRules}
+      >
+        {ruling && (
+          <QuestionRulesForm
+            initial={ruling.rules}
+            onCancel={closeRules}
+            onSubmit={async (input) => {
+              if (await run(() => levelsApi.setRules(level.id, ruling.id, input), 'Options saved.')) setRuling(null)
+            }}
+          />
+        )}
+      </Drawer>
+
       <ConfirmDialog
         open={pending !== null}
         title={
@@ -196,9 +223,11 @@ export function LevelEditorPage() {
           pending?.kind === 'publish'
             ? `Students who have passed the levels before it can take it. It is locked while published; each student is dealt ${dealt} of its ${questions.length} questions.`
             : pending?.kind === 'unpublish'
-              ? 'Students can no longer take it, and attendance taken for it is withdrawn. You can then edit and publish it again.'
+              ? `Nobody can start it until you publish it again, and attendance taken for it is withdrawn.${level.attempts > 0 ? ' Attempts already made, and any still running, keep the questions they were taken with.' : ''}`
               : pending?.kind === 'delete'
-                ? 'The level, its questions, answers and files are removed. This cannot be undone.'
+                ? level.attempts > 0
+                  ? `The level disappears for students and administrators. The ${level.attempts} attempt(s) already made stay in the results. This cannot be undone.`
+                  : 'The level, its questions, answers and files are removed. This cannot be undone.'
                 : pending?.kind === 'deleteQuestion'
                   ? `${pending.question.code}, its answers and its files are removed.`
                   : ''
@@ -225,6 +254,7 @@ function QuestionCard({
   editable,
   onEdit,
   onDelete,
+  onRules,
   onUpload,
   onRemoveFile,
 }: {
@@ -233,6 +263,7 @@ function QuestionCard({
   editable: boolean
   onEdit: () => void
   onDelete: () => void
+  onRules: () => void
   onUpload: (file: File) => Promise<boolean>
   onRemoveFile: (fileId: number) => Promise<boolean>
 }) {
@@ -249,12 +280,20 @@ function QuestionCard({
         ) : (
           <span className="text-sm text-muted">No lab</span>
         )}
-        {editable && (
-          <div className="ml-auto flex gap-1">
-            <Button variant="ghost" onClick={onEdit} aria-label={`Edit ${question.code}`}><Pencil className="h-4 w-4" /></Button>
-            <Button variant="ghost" onClick={onDelete} aria-label={`Delete ${question.code}`}><Trash2 className="h-4 w-4" /></Button>
-          </div>
-        )}
+        <RuleBadge label="Default" tone="success" rule={question.rules.default} />
+        <RuleBadge label="Omitted" tone="warning" rule={question.rules.omit} />
+        <div className="ml-auto flex gap-1">
+          {/* Also on published levels: this does not change the question. */}
+          {level.built && (
+            <Button variant="ghost" onClick={onRules} aria-label={`Default or omit ${question.code}`}><UserCheck className="h-4 w-4" />Default / omit</Button>
+          )}
+          {editable && (
+            <>
+              <Button variant="ghost" onClick={onEdit} aria-label={`Edit ${question.code}`}><Pencil className="h-4 w-4" /></Button>
+              <Button variant="ghost" onClick={onDelete} aria-label={`Delete ${question.code}`}><Trash2 className="h-4 w-4" /></Button>
+            </>
+          )}
+        </div>
       </header>
       <div className="space-y-4 p-4 text-sm sm:px-5">
         <p className="whitespace-pre-line text-strong">{question.prompt}</p>
@@ -302,6 +341,15 @@ function QuestionCard({
         </div>
       </div>
     </article>
+  )
+}
+
+function RuleBadge({ label, tone, rule }: { label: string; tone: 'success' | 'warning'; rule: QuestionRule }) {
+  if (rule.for === 'off') return null
+  return (
+    <span title={rule.students.map((s) => s.name).join(', ') || undefined}>
+      <StatusBadge tone={tone}>{label}: {rule.for === 'all' ? 'all students' : `${rule.students.length} student(s)`}</StatusBadge>
+    </span>
   )
 }
 

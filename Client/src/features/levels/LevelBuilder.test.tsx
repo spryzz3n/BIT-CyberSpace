@@ -12,6 +12,7 @@ const draft = (patch: Record<string, unknown> = {}) => ({
 const question = (id: number, marks: number, image = '') => ({
   id, code: `q-0${id}`, prompt: `Scenario ${id}`, image, marks,
   answers: [{ id: id * 10, prompt: 'Flag', marks }], files: [],
+  rules: { default: { for: 'off', students: [] }, omit: { for: 'off', students: [] } },
 })
 
 describe('level builder', () => {
@@ -119,7 +120,44 @@ describe('level builder', () => {
     expect(within(form).getByLabelText(/Docker image/)).toBeEnabled()
   })
 
-  it('locks a published level and offers unpublishing until it is used', async () => {
+  it('edits a level students have taken as a new version', async () => {
+    const user = userEvent.setup()
+    const taken = { attempts: 3, questionCount: 2, questions: [question(1, 30), question(2, 20)] }
+    mockApi('GET', '/api/v1/admin/levels/2', draft({ ...taken, status: 'published' }))
+    mockApi('POST', '/api/v1/admin/levels/2/unpublish', draft(taken))
+    renderApp('/admin/levels/2')
+
+    await user.click(await screen.findByRole('button', { name: /Unpublish to edit/ }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent(/keep the questions they were taken with/)
+    await user.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+
+    expect(await screen.findByRole('button', { name: 'Edit q-01' })).toBeInTheDocument()
+    expect(screen.getByText(/Your changes apply to new attempts only; the 3 attempt/)).toBeInTheDocument()
+  })
+
+  it('deletes a published level and says what happens to its attempts', async () => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/levels/2', draft({ status: 'published', attempts: 3 }))
+    mockApi('GET', '/api/v1/admin/levels', { levels: [] })
+    let answer: unknown = reply(409, { code: 'level_in_use', message: 'Students are taking this level right now.' })
+    mockApi('DELETE', '/api/v1/admin/levels/2', () => answer)
+    renderApp('/admin/levels/2')
+
+    const remove = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Delete level' }))
+      const dialog = screen.getByRole('alertdialog')
+      expect(dialog).toHaveTextContent('The 3 attempt(s) already made stay in the results.')
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    }
+    await remove()
+    expect(await screen.findByText('Students are taking this level right now.')).toBeInTheDocument()
+    answer = reply(204)
+    await remove()
+    expect(await screen.findByText('No levels yet')).toBeInTheDocument()
+  })
+
+  it('locks a published level and offers unpublishing', async () => {
     mockApi('GET', '/api/v1/admin/levels/2', draft({ status: 'published', questionCount: 2, questions: [question(1, 30), question(2, 20)] }))
     renderApp('/admin/levels/2')
 

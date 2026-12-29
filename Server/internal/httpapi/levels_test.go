@@ -33,6 +33,10 @@ func (*stubLevelRepo) Get(_ context.Context, id uint64) (levels.Level, error) {
 	return levels.Level{ID: 2, Name: "Level 2", Built: true, Status: levels.StatusDraft}, nil
 }
 
+func (*stubLevelRepo) SetQuestionRules(context.Context, uint64, uint64, uint64, levels.RulesInput) error {
+	return nil
+}
+
 func (r *stubLevelRepo) AddFile(_ context.Context, _, _ uint64, f levels.NewFile) (uint64, error) {
 	r.added = append(r.added, f)
 	return 9, nil
@@ -139,5 +143,29 @@ func TestUploadStreamsFileAndRefusesOversize(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Fatalf("files on disk after a refused upload = %d; want 1", len(entries))
+	}
+}
+
+func TestQuestionRulesRoute(t *testing.T) {
+	s, _, _ := newLevelServer(t, 0)
+	student := signInAs(t, s, "pupil@bitsathy.ac.in", "student")
+	admin := signInAs(t, s, "staff@bitsathy.ac.in", "admin")
+	const target = "/api/v1/admin/levels/2/questions/5/rules"
+	const valid = `{"default":{"for":"students","studentIds":["a"]},"omit":{"for":"all"}}`
+	for _, tt := range []struct {
+		session      *http.Cookie
+		origin, body string
+		want         int
+	}{
+		{nil, testFrontendURL, valid, http.StatusUnauthorized},
+		{student, testFrontendURL, valid, http.StatusForbidden},
+		{admin, "", valid, http.StatusForbidden},
+		{admin, testFrontendURL, `nonsense`, http.StatusBadRequest},
+		{admin, testFrontendURL, `{"default":{"for":"all"},"omit":{"for":"all"}}`, http.StatusBadRequest},
+		{admin, testFrontendURL, valid, http.StatusOK},
+	} {
+		if got := s.request(http.MethodPut, target, tt.session, tt.origin, tt.body); got.Code != tt.want {
+			t.Errorf("PUT %s = %d %s; want %d", tt.body, got.Code, got.Body, tt.want)
+		}
 	}
 }

@@ -61,27 +61,32 @@ export function AssessmentWorkspacePage() {
         </div>
       </div>
 
-      <section className="surface grid gap-4 p-4 sm:p-5 lg:grid-cols-[1fr_auto_auto_auto] lg:items-center">
-        <div>
+      {/* Stays below the page header, so the time and Finish are always in view. */}
+      <section aria-label="Test status" className="surface sticky top-16 z-20 flex flex-wrap items-center gap-x-6 gap-y-3 p-3 shadow-sm sm:px-5">
+        <div className="min-w-0 flex-1 basis-full sm:basis-48">
           <div className="flex items-center gap-2">
             <StatusBadge tone="info">In progress</StatusBadge>
             <span className="text-sm text-secondary">{attempt.level}</span>
           </div>
-          <h2 className="mt-2 text-xl font-semibold text-strong">{attempt.title}</h2>
+          <h2 className="mt-1 truncate text-lg font-semibold text-strong" title={attempt.title}>{attempt.title}</h2>
         </div>
         <Stat label="Score" value={`${attempt.score} / ${attempt.maxScore}`} detail={`Pass ${attempt.passScore}`} />
-        <Stat label="Flags" value={`${solved} / ${totalFlags}`} detail="solved" />
-        <div className={`rounded-lg border px-4 py-2 text-center ${remaining < 5 * 60000 ? 'border-red-200 bg-red-50' : 'border-border bg-app'}`}>
-          <div className="text-xs font-semibold uppercase tracking-wide text-secondary">Time remaining</div>
-          <div className="mt-1 flex items-center justify-center gap-2 font-mono text-lg font-semibold text-strong" aria-live="off">
-            <Clock3 className="h-4 w-4 text-primary" />
+        <Stat label="Flags" value={`${solved} / ${totalFlags}`} detail="Solved" />
+        <div className={remaining < 5 * 60000 ? 'text-danger' : 'text-strong'}>
+          <div className="text-xs font-semibold uppercase tracking-wide text-secondary">Time left</div>
+          <div className="flex items-center gap-1.5 font-mono text-lg font-semibold" aria-live="off">
+            <Clock3 className="h-4 w-4" />
             {formatCountdown(remaining)}
           </div>
         </div>
+        <Button variant="danger" className="w-full sm:w-auto" onClick={() => setFinishOpen(true)}>
+          Finish and submit
+        </Button>
       </section>
       {error && <p role="status" className="text-sm text-warning">Connection problem: {error} Retrying…</p>}
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      {/* One question fills the width, as does the last of an odd number. */}
+      <div className="grid items-start gap-4 xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
         {questions.map((question, index) => (
           <QuestionCard
             key={question.id}
@@ -91,12 +96,6 @@ export function AssessmentWorkspacePage() {
             onChange={refresh}
           />
         ))}
-      </div>
-
-      <div className="flex justify-end">
-        <Button variant="danger" onClick={() => setFinishOpen(true)}>
-          Finish and submit
-        </Button>
       </div>
 
       <ConfirmDialog
@@ -124,10 +123,11 @@ export function AssessmentWorkspacePage() {
 
 function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
-    <div className="rounded-lg border border-border bg-app px-4 py-2 text-center">
+    <div>
       <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{label}</div>
-      <div className="mt-1 text-lg font-semibold text-strong">{value}</div>
-      <div className="text-xs text-secondary">{detail}</div>
+      <div className="whitespace-nowrap text-lg font-semibold text-strong">
+        {value} <span className="text-xs font-normal text-secondary">{detail}</span>
+      </div>
     </div>
   )
 }
