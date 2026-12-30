@@ -2,8 +2,8 @@ import { UserPlus } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { BusyLabel, EmptyState, ErrorState, LoadingSkeleton } from '../../components/ui/Feedback'
-import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/Toast'
+import { AccountStatus } from '../../features/users/AccountStatus'
 import { formatDateTime } from '../../lib/format'
 import { errorMessage } from '../../services/api'
 import { usersApi } from '../../services/users'
@@ -93,7 +93,7 @@ export function AdministratorsPage() {
                       <p className="text-xs text-secondary">{admin.email}</p>
                     </td>
                     <td className="py-3">
-                      <StatusBadge tone={admin.status === 'active' ? 'success' : 'neutral'}>{admin.status}</StatusBadge>
+                      <AccountStatus publicId={admin.publicId} name={admin.name} status={admin.status} onChanged={() => setReload((n) => n + 1)} />
                     </td>
                     <td className="py-3 text-secondary">{admin.lastLoginAt ? formatDateTime(admin.lastLoginAt) : 'Never'}</td>
                   </tr>

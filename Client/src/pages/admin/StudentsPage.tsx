@@ -6,6 +6,7 @@ import { attemptOutcome } from '../../lib/assessment'
 import { formatDateTime } from '../../lib/format'
 import { errorMessage } from '../../services/api'
 import { adminApi } from '../../services/assessments'
+import { AccountStatus } from '../../features/users/AccountStatus'
 import { StudentImport } from '../../features/users/StudentImport'
 import type { StudentRecord } from '../../types/assessment'
 
@@ -68,7 +69,7 @@ export function StudentsPage() {
                           <p className="text-xs text-secondary">{record.registerNumber ? `${record.registerNumber} · ` : ''}{record.email}</p>
                         </td>
                         <td className="py-3">
-                          <StatusBadge tone={record.status === 'active' ? 'success' : 'neutral'}>{record.status}</StatusBadge>
+                          <AccountStatus publicId={record.id} name={record.name} status={record.status} onChanged={() => setReload((n) => n + 1)} />
                         </td>
                         <td className="py-3 font-medium text-strong">{record.levelsPassed}</td>
                         <td className="py-3">

@@ -1,5 +1,5 @@
-// Package users creates accounts: students in bulk from an uploaded
-// workbook, administrators one at a time. Sign-in never creates an account,
+// Package users creates and suspends accounts. Students are created in bulk
+// from an uploaded workbook, administrators one at a time. Sign-in never creates an account,
 // so these are the only ways in.
 package users
 
@@ -14,12 +14,34 @@ import (
 var (
 	// ErrInvalidInput wraps a message for the administrator.
 	ErrInvalidInput = errors.New("invalid input")
-	// ErrConflict means the account already exists or an import collided
-	// with a concurrent change.
+	// ErrNotFound means no account has the given ID.
+	ErrNotFound = errors.New("not found")
+	// ErrConflict means the account already exists, an import collided with
+	// a concurrent change, or the account cannot be suspended right now.
 	ErrConflict = errors.New("conflict")
 	// ErrTooLarge means the upload exceeds the size limit.
 	ErrTooLarge = errors.New("file too large")
 )
+
+// Account statuses an administrator can set.
+const (
+	StatusActive    = "active"
+	StatusSuspended = "suspended"
+)
+
+// StatusChange suspends or reactivates one account. Reason is optional and
+// kept in the audit log.
+type StatusChange struct {
+	Status string `json:"status"`
+	Reason string `json:"reason"`
+}
+
+// Account identifies an account whose status was changed.
+type Account struct {
+	ID    uint64
+	Email string
+	Role  string
+}
 
 // StudentRow is one validated row of an uploaded student list.
 type StudentRow struct {
@@ -76,6 +98,10 @@ type Repository interface {
 	// CreateAdmin returns ErrConflict when the email has an account.
 	CreateAdmin(ctx context.Context, in AdminInput) (Admin, error)
 	Admins(ctx context.Context) ([]Admin, error)
+	// SetStatus suspends or reactivates an account for actorID. Suspending
+	// also ends its sessions. It returns ErrConflict when actorID is that
+	// account or no longer active, or when the student is taking a test.
+	SetStatus(ctx context.Context, actorID uint64, publicID, status string) (Account, error)
 }
 
 // Auditor records administrator actions.

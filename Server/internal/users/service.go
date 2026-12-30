@@ -22,6 +22,7 @@ const (
 	maxNameLength       = 150
 	maxRegisterLength   = 64
 	maxDepartmentLength = 120
+	maxReasonLength     = 500
 	// DefaultMaxUploadBytes bounds one uploaded workbook.
 	DefaultMaxUploadBytes = 20 << 20
 )
@@ -263,6 +264,25 @@ func (s *Service) Admins(ctx context.Context) ([]Admin, error) {
 	return s.repo.Admins(ctx)
 }
 
+// SetStatus suspends or reactivates a student or an administrator.
+func (s *Service) SetStatus(ctx context.Context, actor assessments.Actor, publicID string, change StatusChange) error {
+	change.Reason = strings.TrimSpace(change.Reason)
+	action := "account.suspend"
+	switch {
+	case change.Status == StatusActive:
+		action = "account.reactivate"
+	case change.Status != StatusSuspended:
+		return fmt.Errorf("%w: the status must be active or suspended", ErrInvalidInput)
+	}
+	if utf8.RuneCountInString(change.Reason) > maxReasonLength {
+		return fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalidInput, maxReasonLength)
+	}
+	account, err := s.repo.SetStatus(ctx, actor.UserID, publicID, change.Status)
+	s.audit(ctx, actor, action, strconv.FormatUint(account.ID, 10),
+		map[string]string{"email": account.Email, "role": account.Role, "reason": change.Reason}, err)
+	return err
+}
+
 func (s *Service) audit(ctx context.Context, actor assessments.Actor, action, entityID string, after any, err error) {
 	outcome := "success"
 	if err != nil {
@@ -287,6 +307,8 @@ func (s *Service) audit(ctx context.Context, actor assessments.Actor, action, en
 // Message is the user-facing text for an account error.
 func Message(err error) string {
 	switch {
+	case errors.Is(err, ErrNotFound):
+		return "This account does not exist."
 	case errors.Is(err, ErrTooLarge):
 		return "The file is too large."
 	case errors.Is(err, ErrConflict), errors.Is(err, ErrInvalidInput):

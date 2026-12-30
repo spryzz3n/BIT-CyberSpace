@@ -19,6 +19,7 @@ import (
 type fakeRepo struct {
 	imported []StudentRow
 	admin    AdminInput
+	status   string
 	err      error
 }
 
@@ -30,6 +31,11 @@ func (r *fakeRepo) ImportStudents(_ context.Context, rows []StudentRow) (ImportR
 func (r *fakeRepo) CreateAdmin(_ context.Context, in AdminInput) (Admin, error) {
 	r.admin = in
 	return Admin{ID: 7, Name: in.Name, Email: in.Email}, r.err
+}
+
+func (r *fakeRepo) SetStatus(_ context.Context, _ uint64, publicID, status string) (Account, error) {
+	r.status = publicID + " " + status
+	return Account{ID: 5, Email: "a@bitsathy.ac.in", Role: "student"}, r.err
 }
 
 func (r *fakeRepo) Admins(context.Context) ([]Admin, error) { return nil, r.err }
@@ -273,5 +279,36 @@ func TestNewPublicIDIsAULID(t *testing.T) {
 	// The first character carries the top three bits only.
 	if a[0] > '7' {
 		t.Fatalf("id %q overflows 128 bits", a)
+	}
+}
+
+func TestSetStatusIsValidatedAndAudited(t *testing.T) {
+	service, repo, audit := newTestService(t)
+	ctx, actor := context.Background(), assessments.Actor{UserID: 1}
+	for _, change := range []StatusChange{
+		{Status: ""}, {Status: "archived"}, {Status: StatusSuspended, Reason: strings.Repeat("x", 501)},
+	} {
+		if err := service.SetStatus(ctx, actor, "P", change); !errors.Is(err, ErrInvalidInput) || repo.status != "" {
+			t.Fatalf("SetStatus(%q) = %v, stored %q; want refused", change.Status, err, repo.status)
+		}
+	}
+
+	if err := service.SetStatus(ctx, actor, "P", StatusChange{Status: StatusSuspended, Reason: " left college "}); err != nil || repo.status != "P suspended" {
+		t.Fatalf("SetStatus() = %v, stored %q", err, repo.status)
+	}
+	repo.err = ErrConflict
+	if err := service.SetStatus(ctx, actor, "P", StatusChange{Status: StatusActive}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("SetStatus() = %v; want ErrConflict", err)
+	}
+	if len(audit.entries) != 2 {
+		t.Fatalf("audit entries = %+v; want two", audit.entries)
+	}
+	first, second := audit.entries[0], audit.entries[1]
+	if first.Action != "account.suspend" || first.EntityID != "5" || first.Outcome != "success" ||
+		first.After.(map[string]string)["reason"] != "left college" {
+		t.Errorf("suspend audited as %+v", first)
+	}
+	if second.Action != "account.reactivate" || second.Outcome != "failure" {
+		t.Errorf("failed reactivation audited as %+v", second)
 	}
 }

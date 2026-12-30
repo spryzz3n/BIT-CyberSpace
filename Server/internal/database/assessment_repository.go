@@ -1142,9 +1142,11 @@ func (r *AssessmentRepository) Audit(ctx context.Context, entry assessments.Audi
 	return err
 }
 
+// lockUser locks an account, which must still be active: it may have been
+// suspended since it was looked up.
 func lockUser(ctx context.Context, tx *sql.Tx, userID uint64) error {
 	var id uint64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = ? FOR UPDATE`, userID).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = ? AND status = 'active' FOR UPDATE`, userID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return assessments.ErrNotFound
 	}

@@ -2,10 +2,15 @@ package database
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/G6kco/CyberSpace/internal/assessments"
+	"github.com/G6kco/CyberSpace/internal/auth"
 	"github.com/G6kco/CyberSpace/internal/database/dbtest"
 	"github.com/G6kco/CyberSpace/internal/users"
 )
@@ -113,5 +118,106 @@ func TestCreateAdminAndList(t *testing.T) {
 	admins, err := repo.Admins(ctx)
 	if err != nil || len(admins) != 1 || admins[0].Email != "staff@bitsathy.ac.in" {
 		t.Fatalf("Admins() = %+v, %v", admins, err)
+	}
+}
+
+func TestSuspendingEndsSessionsUntilSignInAgain(t *testing.T) {
+	db := openTestDatabase(t)
+	repo, authRepo, ctx := NewUserRepository(db), NewAuthRepository(db), context.Background()
+	adminID := insertUserWithRole(t, db, "boss@bitsathy.ac.in", "admin")
+	target := insertUser(t, db, "ola@bitsathy.ac.in", "active")
+	old := sha256.Sum256([]byte("old"))
+	expires := time.Now().UTC().Add(time.Hour)
+	if err := authRepo.CreateSession(ctx, target.ID, old, expires); err != nil {
+		t.Fatal(err)
+	}
+	set := func(status string) {
+		t.Helper()
+		account, err := repo.SetStatus(ctx, adminID, target.PublicID, status)
+		if err != nil || account.ID != target.ID || account.Email != target.Email || account.Role != "student" {
+			t.Fatalf("SetStatus(%s) = %+v, %v", status, account, err)
+		}
+	}
+
+	set(users.StatusSuspended)
+	set(users.StatusSuspended) // repeating it is harmless
+	if _, err := authRepo.ResolveSession(ctx, old); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("session of a suspended account = %v; want ErrUnauthenticated", err)
+	}
+	if _, err := authRepo.FindOrBindUser(ctx, "google-ola", target.Email); !errors.Is(err, auth.ErrAccessDenied) {
+		t.Fatalf("sign-in while suspended = %v; want ErrAccessDenied", err)
+	}
+
+	set(users.StatusActive)
+	if _, err := authRepo.ResolveSession(ctx, old); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("old session after reactivation = %v; want ErrUnauthenticated", err)
+	}
+	if _, err := authRepo.FindOrBindUser(ctx, "google-ola", target.Email); err != nil {
+		t.Fatalf("sign-in after reactivation = %v", err)
+	}
+}
+
+func TestSetStatusRefusals(t *testing.T) {
+	db := openTestDatabase(t)
+	repo, ctx := NewUserRepository(db), context.Background()
+	boss := insertUser(t, db, "boss@bitsathy.ac.in", "active")
+	gone := insertUser(t, db, "gone@bitsathy.ac.in", "archived")
+
+	if _, err := repo.SetStatus(ctx, boss.ID, "NOBODY", users.StatusSuspended); !errors.Is(err, users.ErrNotFound) {
+		t.Errorf("unknown account = %v; want ErrNotFound", err)
+	}
+	if _, err := repo.SetStatus(ctx, boss.ID, boss.PublicID, users.StatusSuspended); !errors.Is(err, users.ErrConflict) {
+		t.Errorf("own account = %v; want ErrConflict", err)
+	}
+	if _, err := repo.SetStatus(ctx, boss.ID, gone.PublicID, users.StatusActive); !errors.Is(err, users.ErrConflict) {
+		t.Errorf("archived account = %v; want ErrConflict", err)
+	}
+}
+
+func TestAdministratorsCannotSuspendEachOther(t *testing.T) {
+	db := openTestDatabase(t)
+	repo, ctx := NewUserRepository(db), context.Background()
+	for round := range 5 {
+		a := insertUser(t, db, fmt.Sprintf("a%d@bitsathy.ac.in", round), "active")
+		b := insertUser(t, db, fmt.Sprintf("b%d@bitsathy.ac.in", round), "active")
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		wg.Go(func() { _, errs[0] = repo.SetStatus(ctx, a.ID, b.PublicID, users.StatusSuspended) })
+		wg.Go(func() { _, errs[1] = repo.SetStatus(ctx, b.ID, a.PublicID, users.StatusSuspended) })
+		wg.Wait()
+		if (errs[0] == nil) == (errs[1] == nil) {
+			t.Fatalf("both suspensions = %v, %v; want exactly one to succeed", errs[0], errs[1])
+		}
+	}
+}
+
+func TestSuspensionAndTests(t *testing.T) {
+	f := newFlowFixture(t)
+	repo, ctx := NewUserRepository(f.db), context.Background()
+
+	// A student taking a test must finish, or be ended, first.
+	userID, attemptID := f.started(t, "ola")
+	var publicID string
+	if err := f.db.QueryRow(`SELECT public_id FROM users WHERE id = ?`, userID).Scan(&publicID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SetStatus(ctx, f.admin.UserID, publicID, users.StatusSuspended); !errors.Is(err, users.ErrConflict) {
+		t.Fatalf("SetStatus() during a test = %v; want ErrConflict", err)
+	}
+	if _, err := f.service.Finish(ctx, userID, attemptID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SetStatus(ctx, f.admin.UserID, publicID, users.StatusSuspended); err != nil {
+		t.Fatal(err)
+	}
+
+	// Suspended between being looked up and being started.
+	tx, err := f.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := lockUser(ctx, tx, userID); !errors.Is(err, assessments.ErrNotFound) {
+		t.Fatalf("lockUser() of a suspended student = %v; want ErrNotFound", err)
 	}
 }

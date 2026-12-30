@@ -22,6 +22,7 @@ func registerUserRoutes(protected *gin.RouterGroup, handler *userHandler) {
 	admin.POST("/students/import", handler.importStudents)
 	admin.GET("/admins", handler.admins)
 	admin.POST("/admins", handler.createAdmin)
+	admin.PUT("/accounts/:accountID/status", handler.setStatus)
 }
 
 // importStudents reads the multipart field "file", an .xlsx student list.
@@ -85,6 +86,21 @@ func (h *userHandler) createAdmin(c *gin.Context) {
 	c.JSON(http.StatusCreated, admin)
 }
 
+// setStatus suspends or reactivates the student or administrator with the
+// public ID in the path.
+func (h *userHandler) setStatus(c *gin.Context) {
+	var in users.StatusChange
+	if err := c.ShouldBindJSON(&in); err != nil {
+		badRequest(c, "Body must be {\"status\", \"reason\"}")
+		return
+	}
+	if err := h.service.SetStatus(c.Request.Context(), actorOf(c), c.Param("accountID"), in); err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 // fail maps account errors to responses. Unknown errors are logged and
 // reported generically.
 func (h *userHandler) fail(c *gin.Context, err error) {
@@ -93,6 +109,8 @@ func (h *userHandler) fail(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, users.ErrInvalidInput):
 		status, code = http.StatusBadRequest, "invalid_input"
+	case errors.Is(err, users.ErrNotFound):
+		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, users.ErrConflict):
 		status, code = http.StatusConflict, "conflict"
 	case errors.Is(err, users.ErrTooLarge), errors.As(err, &tooLarge):
