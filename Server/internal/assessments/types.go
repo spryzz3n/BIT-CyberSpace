@@ -51,7 +51,8 @@ const (
 // its single PoolScenario bank.
 var Pools = []string{"wireshark", "nmap"}
 
-// PoolScenario is the pool of every question in a built level.
+// PoolScenario is the pool of questions of no particular type. Every question
+// is one unless the level began as an imported one.
 const PoolScenario = "scenario"
 
 // Assessment is the published assessment of one level.

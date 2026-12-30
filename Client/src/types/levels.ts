@@ -17,11 +17,17 @@ export interface LevelFile {
   present: boolean
 }
 
+// Every question is a scenario unless the level began as an imported one.
+export type QuestionType = 'wireshark' | 'nmap' | 'scenario'
+
 export interface LevelQuestion {
   id: number
   code: string
   prompt: string
+  type: QuestionType
   image: string
+  // The capture file an imported question came with, or empty.
+  capture: string
   marks: number
   answers: LevelAnswer[]
   files: LevelFile[]
@@ -98,6 +104,7 @@ export interface AnswerInput {
 }
 
 export interface QuestionInput {
+  type: QuestionType
   prompt: string
   image: string
   answers: AnswerInput[]

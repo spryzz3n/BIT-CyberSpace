@@ -20,6 +20,8 @@ export const levelsApi = {
     apiRequest<Level>(`${base}/${levelId}/questions/${questionId}`, { method: 'PUT', body: input }),
   removeQuestion: (levelId: number, questionId: number) =>
     apiRequest<Level>(`${base}/${levelId}/questions/${questionId}`, { method: 'DELETE' }),
+  removeCapture: (levelId: number, questionId: number) =>
+    apiRequest<Level>(`${base}/${levelId}/questions/${questionId}/capture`, { method: 'DELETE' }),
   setRules: (levelId: number, questionId: number, input: QuestionRulesInput) =>
     apiRequest<Level>(`${base}/${levelId}/questions/${questionId}/rules`, { method: 'PUT', body: input }),
   uploadFile: (levelId: number, questionId: number, file: File) => {

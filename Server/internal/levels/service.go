@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,6 +196,14 @@ func (s *Service) DeleteQuestion(ctx context.Context, actor assessments.Actor, l
 		s.removeFiles(stored...)
 	}
 	s.audit(ctx, actor, "question.delete", levelID, map[string]uint64{"questionId": questionID}, err)
+	return err
+}
+
+// RemoveCapture detaches an imported question's capture file, so another
+// file can be uploaded in its place.
+func (s *Service) RemoveCapture(ctx context.Context, actor assessments.Actor, levelID, questionID uint64) error {
+	err := s.repo.RemoveCapture(ctx, levelID, questionID)
+	s.audit(ctx, actor, "capture.remove", levelID, map[string]uint64{"questionId": questionID}, err)
 	return err
 }
 
@@ -434,7 +443,7 @@ func auditQuestion(id uint64, in QuestionInput) map[string]any {
 	for _, a := range in.Answers {
 		marks += a.Marks
 	}
-	return map[string]any{"questionId": id, "image": in.Image, "answers": len(in.Answers), "marks": marks}
+	return map[string]any{"questionId": id, "type": in.Type, "image": in.Image, "answers": len(in.Answers), "marks": marks}
 }
 
 func cleanLevel(in LevelInput) (LevelInput, error) {
@@ -469,6 +478,8 @@ func (s *Service) cleanQuestion(in QuestionInput) (QuestionInput, error) {
 	switch {
 	case in.Prompt == "" || utf8.RuneCountInString(in.Prompt) > maxPromptLength:
 		return in, invalid("the question must be 1 to %d characters", maxPromptLength)
+	case in.Type != "" && in.Type != assessments.PoolScenario && !slices.Contains(assessments.Pools, in.Type):
+		return in, invalid("choose what type of question this is")
 	case len(in.Answers) == 0 || len(in.Answers) > maxAnswers:
 		return in, invalid("a question needs 1 to %d answers", maxAnswers)
 	}
@@ -556,7 +567,7 @@ func Message(err error) string {
 	case errors.Is(err, ErrPublished):
 		return "The level is published. Unpublish it before changing it."
 	case errors.Is(err, ErrReadOnly):
-		return "This level was imported and cannot be edited here."
+		return "Unpublish this level first to edit it."
 	case errors.Is(err, ErrInUse):
 		return "Students are taking this level right now. Wait until their tests have ended."
 	case errors.Is(err, ErrTooLarge):

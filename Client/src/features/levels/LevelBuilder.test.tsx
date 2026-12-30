@@ -10,7 +10,7 @@ const draft = (patch: Record<string, unknown> = {}) => ({
 })
 
 const question = (id: number, marks: number, image = '') => ({
-  id, code: `q-0${id}`, prompt: `Scenario ${id}`, image, marks,
+  id, code: `q-0${id}`, prompt: `Scenario ${id}`, type: 'scenario', capture: '', image, marks,
   answers: [{ id: id * 10, prompt: 'Flag', marks }], files: [],
   rules: { default: { for: 'off', students: [] }, omit: { for: 'off', students: [] } },
 })
@@ -72,6 +72,7 @@ describe('level builder', () => {
 
     expect(await screen.findByText('Question added.')).toBeInTheDocument()
     expect(apiCalls('POST', '/api/v1/admin/levels/2/questions')[0].body).toEqual({
+      type: 'scenario',
       prompt: 'Log in as admin.',
       image: 'scenario2-web',
       answers: [
@@ -155,6 +156,36 @@ describe('level builder', () => {
     answer = reply(204)
     await remove()
     expect(await screen.findByText('No levels yet')).toBeInTheDocument()
+  })
+
+  it('makes the imported level editable, keeping question types and captures', async () => {
+    const user = userEvent.setup()
+    const questions = [
+      { ...question(1, 50), code: 'wireshark-01', type: 'wireshark', capture: 'question1.pcap' },
+      { ...question(2, 50, 'scenario1'), code: 'nmap-01', type: 'nmap' },
+    ]
+    const level = draft({ name: 'Level 1', questionCount: 2, questions })
+    mockApi('GET', '/api/v1/admin/levels/2', { ...level, status: 'published', built: false, questionsPerAttempt: 0 })
+    mockApi('POST', '/api/v1/admin/levels/2/unpublish', level)
+    mockApi('DELETE', '/api/v1/admin/levels/2/questions/1/capture', { ...level, questions: [{ ...questions[0], capture: '' }, questions[1]] })
+    mockApi('POST', '/api/v1/admin/levels/2/questions', level)
+    renderApp('/admin/levels/2')
+
+    expect(await screen.findByText(/This level was imported/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Unpublish to edit/ }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Unpublish' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Remove question1.pcap' }))
+    expect(await screen.findByText('Capture file removed from wireshark-01.')).toBeInTheDocument()
+    expect(screen.queryByText('question1.pcap')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Add question/ }))
+    const form = within(screen.getByRole('dialog'))
+    await user.type(form.getByLabelText(/^Question/), 'Scan it.')
+    await user.type(form.getByLabelText('Expected answer'), 'x')
+    await user.selectOptions(form.getByLabelText(/^Type/), 'nmap')
+    await user.click(form.getByRole('button', { name: 'Save question' }))
+    expect(apiCalls('POST', '/api/v1/admin/levels/2/questions')[0].body).toMatchObject({ type: 'nmap', prompt: 'Scan it.' })
   })
 
   it('locks a published level and offers unpublishing', async () => {

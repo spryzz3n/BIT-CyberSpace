@@ -148,7 +148,7 @@ function QuestionCard({ attemptId, question, label, onChange }: { attemptId: num
       <div className="space-y-5 p-4 sm:p-5">
         <p className="whitespace-pre-line text-sm leading-6 text-strong">{question.prompt}</p>
 
-        {question.pool === 'wireshark' && question.hasPcap && (
+        {question.hasPcap && (
           <a
             href={studentApi.pcapUrl(attemptId, question.id)}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3.5 text-sm font-semibold text-strong hover:bg-subtle"

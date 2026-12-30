@@ -18,7 +18,8 @@ A user has one role and cannot open the other role's pages. There is no separate
 - Students take published levels in order. Passing a level unlocks the next.
 - Attendance can be taken only while the student has the test portal open, and is valid for 4 hours.
 - An administrator starts the test. The timer starts at that moment and the server owns it.
-- **Level 1** was imported. It deals one random Wireshark and one random Nmap question and has a fixed pass score.
+- **Level 1** was imported. It deals one random Wireshark and one random Nmap question and has a fixed pass score. Unpublishing it once makes it a built level: it keeps its questions, labs, results and pass mark (as a percentage), and can be edited.
+- When a level has questions of several types (Wireshark, Nmap, Scenario), each student's questions are spread evenly over the types. Default questions come first.
 - **Built levels** deal a set number of random scenario questions. The pass mark is a percentage of the marks dealt.
 - Any question of a built level can be made a default, which is always dealt, or omitted, for all students or for chosen ones. A student's own setting beats the one for everyone. The rest are dealt at random. This can be changed on a published level and applies to tests started afterwards.
 - An answer is right or wrong; matching ignores case and surrounding spaces. Submissions are limited to 20 per minute per attempt.

@@ -3,7 +3,8 @@
 // optional lab image, and optional files to download. A student sitting the
 // level is dealt QuestionsPerAttempt random questions and passes at
 // PassPercent of the marks of the questions dealt to them. Rules can make a
-// question always or never dealt, to everyone or to chosen students.
+// question always or never dealt, to everyone or to chosen students. When the
+// questions are of several types, a student's are spread evenly over them.
 //
 // A level is edited only while it is a draft. Publishing it adds it to the
 // student catalogue after the levels before it, and unpublishing makes it a
@@ -27,7 +28,8 @@ var (
 	ErrInvalidInput = errors.New("invalid input")
 	// ErrPublished means a published level was asked to change.
 	ErrPublished = errors.New("level is published")
-	// ErrReadOnly means the level was imported (Level 1), not built here.
+	// ErrReadOnly means the level was imported (Level 1) and has not been
+	// unpublished here, which makes it a built level.
 	ErrReadOnly = errors.New("level was not built in the level builder")
 	// ErrInUse means students are taking the level right now, so it cannot
 	// be deleted.
@@ -59,8 +61,8 @@ type Level struct {
 	QuestionsPerAttempt int     `json:"questionsPerAttempt"`
 	PassPercent         float64 `json:"passPercent"`
 	Status              string  `json:"status"`
-	// Built is false for Level 1, which was imported and deals one question
-	// per pool; it is shown but cannot be edited here.
+	// Built is false for Level 1 as it was imported, dealing one question
+	// per type. Unpublishing it makes it a built level.
 	Built         bool `json:"built"`
 	QuestionCount int  `json:"questionCount"`
 	// Attempts counts those of every version.
@@ -70,10 +72,14 @@ type Level struct {
 
 // Question is one scenario of a level.
 type Question struct {
-	ID      uint64   `json:"id"`
-	Code    string   `json:"code"`
-	Prompt  string   `json:"prompt"`
-	Image   string   `json:"image"`
+	ID     uint64 `json:"id"`
+	Code   string `json:"code"`
+	Prompt string `json:"prompt"`
+	// Type is an assessments pool: wireshark, nmap or scenario.
+	Type  string `json:"type"`
+	Image string `json:"image"`
+	// Capture names the capture file an imported question came with.
+	Capture string   `json:"capture"`
 	Marks   float64  `json:"marks"`
 	Answers []Answer `json:"answers"`
 	Files   []File   `json:"files"`
@@ -107,8 +113,10 @@ type LevelInput struct {
 }
 
 // QuestionInput creates or replaces a question. Image is optional; an empty
-// image means the question has no lab.
+// image means the question has no lab. An empty type is scenario for a new
+// question and leaves an existing one's as it is.
 type QuestionInput struct {
+	Type    string        `json:"type"`
 	Prompt  string        `json:"prompt"`
 	Image   string        `json:"image"`
 	Answers []AnswerInput `json:"answers"`
@@ -150,13 +158,17 @@ type Repository interface {
 	Delete(ctx context.Context, adminID, levelID uint64, now time.Time) ([]string, error)
 	Publish(ctx context.Context, levelID uint64, now time.Time) error
 	// Unpublish makes a published level a draft. If students have taken it,
-	// the draft is a copy and the version they took stays as it was.
+	// the draft is a copy and the version they took stays as it was. The
+	// draft of an imported level is a built one.
 	Unpublish(ctx context.Context, adminID, levelID uint64, now time.Time) error
 
 	CreateQuestion(ctx context.Context, adminID, levelID uint64, in QuestionInput) (uint64, error)
 	UpdateQuestion(ctx context.Context, adminID, levelID, questionID uint64, in QuestionInput) error
 	// DeleteQuestion returns the stored names of files nothing uses any more.
 	DeleteQuestion(ctx context.Context, levelID, questionID uint64) ([]string, error)
+	// RemoveCapture detaches the capture file of an imported question. The
+	// file stays on disk.
+	RemoveCapture(ctx context.Context, levelID, questionID uint64) error
 	// SetQuestionRules replaces who is always or never dealt the question,
 	// on a draft or published level.
 	SetQuestionRules(ctx context.Context, adminID, levelID, questionID uint64, in RulesInput) error

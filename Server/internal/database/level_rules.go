@@ -42,9 +42,11 @@ func (r *LevelRepository) SetQuestionRules(ctx context.Context, adminID, levelID
 			}
 		}
 		for _, publicID := range rule.audience.StudentIDs {
+			// Of either role: someone in a saved rule may have become an
+			// administrator since, and is never dealt anything.
 			result, err := tx.ExecContext(ctx,
 				`INSERT INTO question_rules (question_id, user_id, action, created_by)
-                SELECT ?, id, ?, ? FROM users WHERE public_id = ? AND role = 'student'`,
+                SELECT ?, id, ?, ? FROM users WHERE public_id = ?`,
 				questionID, rule.action, adminID, publicID)
 			if err != nil {
 				return err

@@ -9,7 +9,7 @@ const asha = { id: 'st-1', name: 'Asha', email: 'asha@example.edu', registerNumb
 const level = (rules: unknown = { default: off, omit: off }) => ({
   id: 2, sequence: 2, name: 'Level 2', title: 'Web', instructions: '', durationMinutes: 60, questionsPerAttempt: 1, passPercent: 60,
   status: 'published', built: true, questionCount: 1, attempts: 0,
-  questions: [{ id: 5, code: 'q-01', prompt: 'Scenario', image: '', marks: 10, answers: [{ id: 50, prompt: 'Flag', marks: 10 }], files: [], rules }],
+  questions: [{ id: 5, code: 'q-01', prompt: 'Scenario', type: 'scenario', capture: '', image: '', marks: 10, answers: [{ id: 50, prompt: 'Flag', marks: 10 }], files: [], rules }],
 })
 const base = '/api/v1/admin/levels/2'
 

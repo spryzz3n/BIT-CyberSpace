@@ -107,7 +107,7 @@ func (r *LevelRepository) Get(ctx context.Context, levelID uint64) (levels.Level
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT q.id, q.code, q.prompt, COALESCE(ltv.yaml_spec, '')
+		`SELECT q.id, q.code, q.prompt, q.pool, COALESCE(q.pcap_file, ''), COALESCE(ltv.yaml_spec, '')
         FROM assessment_questions q
         LEFT JOIN lab_template_versions ltv ON ltv.id = q.lab_template_version_id
         WHERE q.assessment_version_id = ? AND q.parent_question_id IS NULL
@@ -121,7 +121,7 @@ func (r *LevelRepository) Get(ctx context.Context, levelID uint64) (levels.Level
 	for rows.Next() {
 		var q levels.Question
 		var spec string
-		if err := rows.Scan(&q.ID, &q.Code, &q.Prompt, &spec); err != nil {
+		if err := rows.Scan(&q.ID, &q.Code, &q.Prompt, &q.Type, &q.Capture, &spec); err != nil {
 			rows.Close()
 			return levels.Level{}, err
 		}
@@ -414,7 +414,7 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 	}
 	defer tx.Rollback()
 
-	d, err := lockLevel(ctx, tx, levelID)
+	d, err := lockAnyLevel(ctx, tx, levelID)
 	if err != nil {
 		return err
 	}
@@ -441,6 +441,7 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 		d.assessmentID); err != nil {
 		return err
 	}
+	draftID := d.versionID
 	if attempts > 0 {
 		// Attempts keep the version they were taken with, even those still
 		// running, and the changes go to a copy.
@@ -448,13 +449,26 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 			`UPDATE assessment_versions SET status = 'retired' WHERE id = ?`, d.versionID); err != nil {
 			return err
 		}
-		if err := copyVersion(ctx, tx, adminID, d.versionID); err != nil {
+		if draftID, err = copyVersion(ctx, tx, adminID, d.versionID); err != nil {
 			return err
 		}
 	} else if _, err := tx.ExecContext(ctx,
 		`UPDATE assessment_versions SET status = 'draft', published_at = NULL WHERE id = ?`,
 		d.versionID); err != nil {
 		return err
+	}
+	if d.perAttempt == 0 {
+		// An imported level becomes a built one that is dealt and passed as
+		// before: one question per type, and the same share of the marks.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE assessment_versions d
+            JOIN assessment_versions v ON v.id = ?
+            SET d.questions_per_attempt = ?,
+                d.pass_percent = ROUND(v.pass_score / v.total_points * 100, 2)
+            WHERE d.id = ?`,
+			d.versionID, len(assessments.Pools), draftID); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE levels SET status = 'draft' WHERE id = ?`, levelID); err != nil {
 		return err
@@ -464,8 +478,8 @@ func (r *LevelRepository) Unpublish(ctx context.Context, adminID, levelID uint64
 
 // copyVersion adds the next version of an assessment as a draft with the same
 // settings, questions, answers, files and rules. Question codes are unique within a
-// version, so they match a copy to its original.
-func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) error {
+// version, so they match a copy to its original. It returns the copy's ID.
+func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) (uint64, error) {
 	copyID, err := insertedID(tx.ExecContext(ctx,
 		`INSERT INTO assessment_versions
         (assessment_id, version_no, instructions, duration_seconds, pass_score, pass_percent,
@@ -477,14 +491,14 @@ func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) err
         FROM assessment_versions v WHERE v.id = ?`,
 		adminID, versionID))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, statement := range []string{
 		`INSERT INTO assessment_questions
-        (assessment_version_id, code, prompt, answer_type, pool, lab_template_version_id,
-         points, max_submissions, sequence_no, is_required, metadata_json)
-        SELECT ?, code, prompt, answer_type, pool, lab_template_version_id,
-               points, max_submissions, sequence_no, is_required, metadata_json
+        (assessment_version_id, code, prompt, answer_type, pool, difficulty,
+         lab_template_version_id, pcap_file, points, max_submissions, sequence_no, is_required, metadata_json)
+        SELECT ?, code, prompt, answer_type, pool, difficulty,
+               lab_template_version_id, pcap_file, points, max_submissions, sequence_no, is_required, metadata_json
         FROM assessment_questions
         WHERE assessment_version_id = ? AND parent_question_id IS NULL
         ORDER BY id`,
@@ -521,10 +535,10 @@ func copyVersion(ctx context.Context, tx *sql.Tx, adminID, versionID uint64) err
         WHERE q.assessment_version_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, copyID, versionID); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return copyID, nil
 }
 
 func (r *LevelRepository) CreateQuestion(ctx context.Context, adminID, levelID uint64, in levels.QuestionInput) (uint64, error) {
@@ -546,8 +560,8 @@ func (r *LevelRepository) CreateQuestion(ctx context.Context, adminID, levelID u
 			`INSERT INTO assessment_questions
             (assessment_version_id, code, prompt, answer_type, pool,
              lab_template_version_id, points, sequence_no)
-            VALUES (?, ?, ?, 'group', ?, ?, 0, ?)`,
-			d.versionID, code, in.Prompt, assessments.PoolScenario, labID, sequence))
+            VALUES (?, ?, ?, 'group', COALESCE(NULLIF(?, ''), 'scenario'), ?, 0, ?)`,
+			d.versionID, code, in.Prompt, in.Type, labID, sequence))
 		if err != nil {
 			return err
 		}
@@ -567,8 +581,10 @@ func (r *LevelRepository) UpdateQuestion(ctx context.Context, adminID, levelID, 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE assessment_questions SET prompt = ?, lab_template_version_id = ? WHERE id = ?`,
-			in.Prompt, labID, questionID); err != nil {
+			`UPDATE assessment_questions
+            SET prompt = ?, pool = COALESCE(NULLIF(?, ''), pool), lab_template_version_id = ?
+            WHERE id = ?`,
+			in.Prompt, in.Type, labID, questionID); err != nil {
 			return err
 		}
 		return saveAnswers(ctx, tx, d.versionID, questionID, code, in.Answers)
@@ -594,6 +610,16 @@ func (r *LevelRepository) DeleteQuestion(ctx context.Context, levelID, questionI
 		return err
 	})
 	return stored, err
+}
+
+func (r *LevelRepository) RemoveCapture(ctx context.Context, levelID, questionID uint64) error {
+	return r.inDraft(ctx, levelID, func(tx *sql.Tx, d draft) error {
+		if _, err := questionCode(ctx, tx, d.versionID, questionID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE assessment_questions SET pcap_file = NULL WHERE id = ?`, questionID)
+		return err
+	})
 }
 
 func (r *LevelRepository) AddFile(ctx context.Context, adminID, levelID uint64, f levels.NewFile) (uint64, error) {
@@ -652,9 +678,19 @@ type draft struct {
 	passPercent  float64
 }
 
-// lockLevel locks a built level's version row. Level 1 is refused: it was
-// imported, deals by pool, and is not edited here.
+// lockLevel locks a built level's version row. An imported level is refused
+// until unpublishing has made it a built one.
 func lockLevel(ctx context.Context, tx *sql.Tx, levelID uint64) (draft, error) {
+	d, err := lockAnyLevel(ctx, tx, levelID)
+	if err == nil && d.perAttempt == 0 {
+		err = levels.ErrReadOnly
+	}
+	return d, err
+}
+
+// lockAnyLevel locks a level's version row. perAttempt is 0 for a level as it
+// was imported.
+func lockAnyLevel(ctx context.Context, tx *sql.Tx, levelID uint64) (draft, error) {
 	var d draft
 	var perAttempt sql.NullInt64
 	var passPercent sql.NullFloat64
@@ -668,9 +704,6 @@ func lockLevel(ctx context.Context, tx *sql.Tx, levelID uint64) (draft, error) {
 	}
 	if err != nil {
 		return d, err
-	}
-	if !perAttempt.Valid {
-		return d, levels.ErrReadOnly
 	}
 	d.perAttempt, d.passPercent = int(perAttempt.Int64), passPercent.Float64
 	return d, nil

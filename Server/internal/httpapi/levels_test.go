@@ -37,6 +37,8 @@ func (*stubLevelRepo) SetQuestionRules(context.Context, uint64, uint64, uint64, 
 	return nil
 }
 
+func (*stubLevelRepo) RemoveCapture(context.Context, uint64, uint64) error { return nil }
+
 func (r *stubLevelRepo) AddFile(_ context.Context, _, _ uint64, f levels.NewFile) (uint64, error) {
 	r.added = append(r.added, f)
 	return 9, nil
@@ -167,5 +169,18 @@ func TestQuestionRulesRoute(t *testing.T) {
 		if got := s.request(http.MethodPut, target, tt.session, tt.origin, tt.body); got.Code != tt.want {
 			t.Errorf("PUT %s = %d %s; want %d", tt.body, got.Code, got.Body, tt.want)
 		}
+	}
+}
+
+func TestRemoveCaptureRoute(t *testing.T) {
+	s, _, _ := newLevelServer(t, 0)
+	student := signInAs(t, s, "pupil@bitsathy.ac.in", "student")
+	admin := signInAs(t, s, "staff@bitsathy.ac.in", "admin")
+	const target = "/api/v1/admin/levels/2/questions/5/capture"
+	if got := s.request(http.MethodDelete, target, student, testFrontendURL, ""); got.Code != http.StatusForbidden {
+		t.Errorf("DELETE as a student = %d; want 403", got.Code)
+	}
+	if got := s.request(http.MethodDelete, target, admin, testFrontendURL, ""); got.Code != http.StatusOK {
+		t.Errorf("DELETE as an administrator = %d %s; want 200", got.Code, got.Body)
 	}
 }
