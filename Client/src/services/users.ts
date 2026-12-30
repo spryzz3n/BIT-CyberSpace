@@ -1,5 +1,5 @@
 import { apiRequest } from './api'
-import type { AccountStatus, AdminAccount, AdminInput, ImportResult } from '../types/users'
+import type { AccountRole, AccountStatus, AdminAccount, AdminInput, ImportResult } from '../types/users'
 
 // Accounts are created only here: sign-in never registers anyone.
 export const usersApi = {
@@ -13,4 +13,6 @@ export const usersApi = {
   // Works for students and administrators alike.
   setStatus: (publicId: string, status: AccountStatus, reason: string) =>
     apiRequest<void>(`/api/v1/admin/accounts/${encodeURIComponent(publicId)}/status`, { method: 'PUT', body: { status, reason } }),
+  setRole: (publicId: string, role: AccountRole, reason: string) =>
+    apiRequest<void>(`/api/v1/admin/accounts/${encodeURIComponent(publicId)}/role`, { method: 'PUT', body: { role, reason } }),
 }

@@ -29,6 +29,10 @@ func (*stubUserRepo) CreateAdmin(_ context.Context, in users.AdminInput) (users.
 	return users.Admin{ID: 3, Name: in.Name, Email: in.Email, Status: "active"}, nil
 }
 
+func (r *stubUserRepo) SetRole(ctx context.Context, actorID uint64, publicID, role string) (users.Account, error) {
+	return r.SetStatus(ctx, actorID, publicID, role)
+}
+
 func (*stubUserRepo) SetStatus(_ context.Context, _ uint64, publicID, _ string) (users.Account, error) {
 	switch publicID {
 	case "MISSING":
@@ -118,6 +122,19 @@ func TestAccountRoutesAreForAdministrators(t *testing.T) {
 			`{"status":"suspended"}`, http.StatusConflict},
 		{"unknown status", http.MethodPut, "/api/v1/admin/accounts/A/status", admin, testFrontendURL,
 			`{"status":"archived"}`, http.StatusBadRequest},
+		{"student promotes", http.MethodPut, "/api/v1/admin/accounts/A/role", student, testFrontendURL,
+			`{"role":"admin"}`, http.StatusForbidden},
+		{"promote without origin", http.MethodPut, "/api/v1/admin/accounts/A/role", admin, "",
+			`{"role":"admin"}`, http.StatusForbidden},
+		{"promote", http.MethodPut, "/api/v1/admin/accounts/A/role", admin, testFrontendURL,
+			`{"role":"admin","reason":"lab staff"}`, http.StatusNoContent},
+		{"promote unknown", http.MethodPut, "/api/v1/admin/accounts/MISSING/role", admin, testFrontendURL,
+			`{"role":"admin"}`, http.StatusNotFound},
+		{"promote during a test", http.MethodPut, "/api/v1/admin/accounts/TESTING/role", admin, testFrontendURL,
+			`{"role":"admin"}`, http.StatusConflict},
+		{"unknown role", http.MethodPut, "/api/v1/admin/accounts/A/role", admin, testFrontendURL,
+			`{"role":"owner"}`, http.StatusBadRequest},
+		{"role bad body", http.MethodPut, "/api/v1/admin/accounts/A/role", admin, testFrontendURL, `[`, http.StatusBadRequest},
 		{"import without a file", http.MethodPost, "/api/v1/admin/students/import", admin, testFrontendURL, "", http.StatusBadRequest},
 	}
 	for _, tt := range tests {

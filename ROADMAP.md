@@ -49,7 +49,7 @@ Not planned: choosing a lab network, because the server has only one.
 ## Next: administrator tools
 
 1. **Export results** to Excel or CSV, by level and date
-2. ~~Suspend or reactivate an account~~ (done)
+2. ~~Suspend or reactivate an account, or change its role~~ (done)
 3. **Extra time** for one student or everyone, for when a lab or the power fails
 4. **Waive the 24-hour wait** for a student whose attempt failed through no fault of their own
 5. **Activity log page.** Actions are already recorded, but can only be read in the database

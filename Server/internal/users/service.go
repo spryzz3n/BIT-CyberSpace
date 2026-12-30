@@ -266,7 +266,6 @@ func (s *Service) Admins(ctx context.Context) ([]Admin, error) {
 
 // SetStatus suspends or reactivates a student or an administrator.
 func (s *Service) SetStatus(ctx context.Context, actor assessments.Actor, publicID string, change StatusChange) error {
-	change.Reason = strings.TrimSpace(change.Reason)
 	action := "account.suspend"
 	switch {
 	case change.Status == StatusActive:
@@ -274,13 +273,37 @@ func (s *Service) SetStatus(ctx context.Context, actor assessments.Actor, public
 	case change.Status != StatusSuspended:
 		return fmt.Errorf("%w: the status must be active or suspended", ErrInvalidInput)
 	}
-	if utf8.RuneCountInString(change.Reason) > maxReasonLength {
-		return fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalidInput, maxReasonLength)
+	reason, err := cleanReason(change.Reason)
+	if err != nil {
+		return err
 	}
 	account, err := s.repo.SetStatus(ctx, actor.UserID, publicID, change.Status)
 	s.audit(ctx, actor, action, strconv.FormatUint(account.ID, 10),
-		map[string]string{"email": account.Email, "role": account.Role, "reason": change.Reason}, err)
+		map[string]string{"email": account.Email, "role": account.Role, "reason": reason}, err)
 	return err
+}
+
+// SetRole makes a student an administrator, or an administrator a student.
+func (s *Service) SetRole(ctx context.Context, actor assessments.Actor, publicID string, change RoleChange) error {
+	if change.Role != RoleStudent && change.Role != RoleAdmin {
+		return fmt.Errorf("%w: the role must be student or admin", ErrInvalidInput)
+	}
+	reason, err := cleanReason(change.Reason)
+	if err != nil {
+		return err
+	}
+	account, err := s.repo.SetRole(ctx, actor.UserID, publicID, change.Role)
+	s.audit(ctx, actor, "account.change_role", strconv.FormatUint(account.ID, 10),
+		map[string]string{"email": account.Email, "oldRole": account.Role, "newRole": change.Role, "reason": reason}, err)
+	return err
+}
+
+func cleanReason(raw string) (string, error) {
+	reason := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(reason) > maxReasonLength {
+		return "", fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalidInput, maxReasonLength)
+	}
+	return reason, nil
 }
 
 func (s *Service) audit(ctx context.Context, actor assessments.Actor, action, entityID string, after any, err error) {
