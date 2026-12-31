@@ -23,6 +23,7 @@ func registerUserRoutes(protected *gin.RouterGroup, handler *userHandler) {
 	admin.GET("/admins", handler.admins)
 	admin.POST("/admins", handler.createAdmin)
 	admin.PUT("/accounts/:accountID/status", handler.setStatus)
+	admin.PUT("/accounts/:accountID/role", handler.setRole)
 }
 
 // importStudents reads the multipart field "file", an .xlsx student list.
@@ -95,6 +96,21 @@ func (h *userHandler) setStatus(c *gin.Context) {
 		return
 	}
 	if err := h.service.SetStatus(c.Request.Context(), actorOf(c), c.Param("accountID"), in); err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// setRole makes the student with the public ID in the path an administrator,
+// or the reverse.
+func (h *userHandler) setRole(c *gin.Context) {
+	var in users.RoleChange
+	if err := c.ShouldBindJSON(&in); err != nil {
+		badRequest(c, "Body must be {\"role\", \"reason\"}")
+		return
+	}
+	if err := h.service.SetRole(c.Request.Context(), actorOf(c), c.Param("accountID"), in); err != nil {
 		h.fail(c, err)
 		return
 	}

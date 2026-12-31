@@ -100,4 +100,72 @@ describe('accounts', () => {
     expect(await screen.findByText('this student is taking a test')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Suspend Ola' })).toBeInTheDocument()
   })
+
+  const pupil = (status: string) => ({
+    id: '01STU', name: 'Ola', email: 'ola@bitsathy.ac.in', registerNumber: '', status, levelsPassed: 0, lastAttempt: null, cooldownUntil: null,
+  })
+
+  it('makes a student an administrator after warning what that allows', async () => {
+    const user = userEvent.setup()
+    let students = [pupil('active')]
+    mockApi('GET', '/api/v1/admin/students?search=', () => ({ students }))
+    mockApi('PUT', '/api/v1/admin/accounts/01STU/role', () => {
+      students = []
+      return reply(204)
+    })
+    renderApp('/admin/students')
+
+    await user.click(await screen.findByRole('button', { name: 'Make administrator: Ola' }))
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Make Ola an administrator?' }))
+    expect(dialog.getByText(/manage tests, levels and accounts.*build images on the server.*signed out everywhere/)).toBeInTheDocument()
+    expect(apiCalls('PUT')).toHaveLength(0)
+    await user.type(dialog.getByRole('textbox'), 'lab staff')
+    await user.click(dialog.getByRole('button', { name: 'Make administrator' }))
+
+    expect(await screen.findByText('Ola is now an administrator.')).toBeInTheDocument()
+    expect(await screen.findByText('No students found')).toBeInTheDocument()
+    expect(apiCalls('PUT')[0].body).toEqual({ role: 'admin', reason: 'lab staff' })
+  })
+
+  it('explains why a student cannot be made an administrator', async () => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/students?search=', { students: [pupil('active')] })
+    mockApi('PUT', '/api/v1/admin/accounts/01STU/role', reply(409, { code: 'conflict', message: 'this student is taking a test' }))
+    renderApp('/admin/students')
+    await user.click(await screen.findByRole('button', { name: 'Make administrator: Ola' }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make administrator' }))
+    expect(await screen.findByText('this student is taking a test')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make administrator: Ola' })).toBeInTheDocument()
+  })
+
+  it('says a suspended student stays suspended, and leaves archived ones alone', async () => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/students?search=', { students: [pupil('suspended'), { ...pupil('archived'), id: '02STU', name: 'Old' }] })
+    renderApp('/admin/students')
+    await user.click(await screen.findByRole('button', { name: 'Make administrator: Ola' }))
+    expect(within(screen.getByRole('alertdialog')).getByText(/The account stays suspended/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make administrator: Old' })).not.toBeInTheDocument()
+  })
+
+  it('makes another administrator a student, but never yourself', async () => {
+    const user = userEvent.setup()
+    const me = { ...admin(2, 'Me', 'me@bitsathy.ac.in'), publicId: demoUsers.admin.id }
+    let admins = [admin(1, 'Dr Staff', 'staff@bitsathy.ac.in'), me]
+    mockApi('GET', '/api/v1/admin/admins', () => ({ admins }))
+    mockApi('PUT', '/api/v1/admin/accounts/01ADMIN1/role', () => {
+      admins = [me]
+      return reply(204)
+    })
+    renderApp('/admin/administrators')
+
+    expect(await screen.findAllByRole('button', { name: /^Make student/ })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Make student: Dr Staff' }))
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Make Dr Staff a student?' }))
+    expect(dialog.getByText(/lose access to every administrator page/)).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Make student' }))
+
+    expect(await screen.findByText('Dr Staff is now a student.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('staff@bitsathy.ac.in')).not.toBeInTheDocument())
+    expect(apiCalls('PUT')[0].body).toEqual({ role: 'student', reason: '' })
+  })
 })

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ type fakeRepo struct {
 	imported []StudentRow
 	admin    AdminInput
 	status   string
+	role     string
 	err      error
 }
 
@@ -35,6 +37,11 @@ func (r *fakeRepo) CreateAdmin(_ context.Context, in AdminInput) (Admin, error) 
 
 func (r *fakeRepo) SetStatus(_ context.Context, _ uint64, publicID, status string) (Account, error) {
 	r.status = publicID + " " + status
+	return Account{ID: 5, Email: "a@bitsathy.ac.in", Role: "student"}, r.err
+}
+
+func (r *fakeRepo) SetRole(_ context.Context, _ uint64, publicID, role string) (Account, error) {
+	r.role = publicID + " " + role
 	return Account{ID: 5, Email: "a@bitsathy.ac.in", Role: "student"}, r.err
 }
 
@@ -310,5 +317,37 @@ func TestSetStatusIsValidatedAndAudited(t *testing.T) {
 	}
 	if second.Action != "account.reactivate" || second.Outcome != "failure" {
 		t.Errorf("failed reactivation audited as %+v", second)
+	}
+}
+
+func TestSetRoleIsValidatedAndAudited(t *testing.T) {
+	service, repo, audit := newTestService(t)
+	ctx, actor := context.Background(), assessments.Actor{UserID: 1}
+	for _, change := range []RoleChange{
+		{Role: ""}, {Role: "owner"}, {Role: RoleAdmin, Reason: strings.Repeat("x", 501)},
+	} {
+		if err := service.SetRole(ctx, actor, "P", change); !errors.Is(err, ErrInvalidInput) || repo.role != "" {
+			t.Fatalf("SetRole(%q) = %v, stored %q; want refused", change.Role, err, repo.role)
+		}
+	}
+
+	if err := service.SetRole(ctx, actor, "P", RoleChange{Role: RoleAdmin, Reason: " lab staff "}); err != nil || repo.role != "P admin" {
+		t.Fatalf("SetRole() = %v, stored %q", err, repo.role)
+	}
+	repo.err = ErrConflict
+	if err := service.SetRole(ctx, actor, "P", RoleChange{Role: RoleStudent}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("SetRole() = %v; want ErrConflict", err)
+	}
+	if len(audit.entries) != 2 {
+		t.Fatalf("audit entries = %+v; want two", audit.entries)
+	}
+	first := audit.entries[0]
+	want := map[string]string{"email": "a@bitsathy.ac.in", "oldRole": "student", "newRole": "admin", "reason": "lab staff"}
+	if first.Action != "account.change_role" || first.EntityID != "5" || first.Outcome != "success" ||
+		!maps.Equal(first.After.(map[string]string), want) {
+		t.Errorf("role change audited as %+v", first)
+	}
+	if audit.entries[1].Outcome != "failure" {
+		t.Errorf("failed role change audited as %+v", audit.entries[1])
 	}
 }

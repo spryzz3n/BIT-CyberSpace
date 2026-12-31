@@ -26,6 +26,7 @@ export interface AdminAccount {
 }
 
 export type AccountStatus = 'active' | 'suspended'
+export type AccountRole = 'student' | 'admin'
 
 export interface AdminInput {
   name: string

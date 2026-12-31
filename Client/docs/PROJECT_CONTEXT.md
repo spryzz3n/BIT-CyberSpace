@@ -13,6 +13,8 @@ CyberSpace is a college platform for authorized cybersecurity education. Student
 
 A user has one role and cannot open the other role's pages. There is no separate instructor role.
 
+An administrator can make a student an administrator, or the reverse, but cannot change their own role. The account is signed out and uses the new role from the next sign-in. Its student profile and results are kept, and attendance not yet used is withdrawn. The role cannot change during a test.
+
 ## Assessment rules
 
 - Students take published levels in order. Passing a level unlocks the next.

@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { BusyLabel, EmptyState, ErrorState, LoadingSkeleton } from '../../components/ui/Feedback'
 import { useToast } from '../../components/ui/Toast'
+import { AccountRole } from '../../features/users/AccountRole'
 import { AccountStatus } from '../../features/users/AccountStatus'
 import { formatDateTime } from '../../lib/format'
 import { errorMessage } from '../../services/api'
@@ -48,7 +49,7 @@ export function AdministratorsPage() {
       <div>
         <p className="eyebrow">Accounts</p>
         <h2 className="page-heading">Administrators</h2>
-        <p className="mt-2 max-w-2xl text-secondary">Administrators sign in with Google like students. Add each one here before their first sign-in.</p>
+        <p className="mt-2 max-w-2xl text-secondary">Administrators sign in with Google like students. Add each one here before their first sign-in. Someone who already has a student account is made an administrator on the Students page.</p>
       </div>
 
       <section className="surface p-4 sm:p-5" aria-labelledby="add-admin-heading">
@@ -93,7 +94,10 @@ export function AdministratorsPage() {
                       <p className="text-xs text-secondary">{admin.email}</p>
                     </td>
                     <td className="py-3">
-                      <AccountStatus publicId={admin.publicId} name={admin.name} status={admin.status} onChanged={() => setReload((n) => n + 1)} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <AccountStatus publicId={admin.publicId} name={admin.name} status={admin.status} onChanged={() => setReload((n) => n + 1)} />
+                        <AccountRole publicId={admin.publicId} name={admin.name} status={admin.status} role="admin" onChanged={() => setReload((n) => n + 1)} />
+                      </div>
                     </td>
                     <td className="py-3 text-secondary">{admin.lastLoginAt ? formatDateTime(admin.lastLoginAt) : 'Never'}</td>
                   </tr>

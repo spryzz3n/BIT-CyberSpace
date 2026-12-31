@@ -1,6 +1,6 @@
-// Package users creates and suspends accounts. Students are created in bulk
-// from an uploaded workbook, administrators one at a time. Sign-in never creates an account,
-// so these are the only ways in.
+// Package users creates and suspends accounts and changes their role. Students
+// are created in bulk from an uploaded workbook, administrators one at a time.
+// Sign-in never creates an account, so these are the only ways in.
 package users
 
 import (
@@ -17,7 +17,7 @@ var (
 	// ErrNotFound means no account has the given ID.
 	ErrNotFound = errors.New("not found")
 	// ErrConflict means the account already exists, an import collided with
-	// a concurrent change, or the account cannot be suspended right now.
+	// a concurrent change, or the account cannot be changed right now.
 	ErrConflict = errors.New("conflict")
 	// ErrTooLarge means the upload exceeds the size limit.
 	ErrTooLarge = errors.New("file too large")
@@ -29,6 +29,12 @@ const (
 	StatusSuspended = "suspended"
 )
 
+// Account roles.
+const (
+	RoleStudent = "student"
+	RoleAdmin   = "admin"
+)
+
 // StatusChange suspends or reactivates one account. Reason is optional and
 // kept in the audit log.
 type StatusChange struct {
@@ -36,7 +42,14 @@ type StatusChange struct {
 	Reason string `json:"reason"`
 }
 
-// Account identifies an account whose status was changed.
+// RoleChange makes a student an administrator, or the reverse. Reason is
+// optional and kept in the audit log.
+type RoleChange struct {
+	Role   string `json:"role"`
+	Reason string `json:"reason"`
+}
+
+// Account identifies a changed account. Role is the one it had before.
 type Account struct {
 	ID    uint64
 	Email string
@@ -100,8 +113,12 @@ type Repository interface {
 	Admins(ctx context.Context) ([]Admin, error)
 	// SetStatus suspends or reactivates an account for actorID. Suspending
 	// also ends its sessions. It returns ErrConflict when actorID is that
-	// account or no longer active, or when the student is taking a test.
+	// account or no longer an active administrator, or when the student is taking a test.
 	SetStatus(ctx context.Context, actorID uint64, publicID, status string) (Account, error)
+	// SetRole changes an account's role for actorID, ends its sessions and
+	// withdraws its unused attendance. Its records and student profile are
+	// kept. Refusals are those of SetStatus; an archived account is one too.
+	SetRole(ctx context.Context, actorID uint64, publicID, role string) (Account, error)
 }
 
 // Auditor records administrator actions.

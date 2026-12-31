@@ -24,7 +24,7 @@ A college platform for cybersecurity learning and supervised, hands-on assessmen
 - Lab images picked from the server, or built there from an uploaded `.zip`
 - Attendance, test start, and live monitoring of every attempt
 - Live output of running labs, and saved output of finished ones
-- Bulk student import and administrator accounts, which can be suspended
+- Bulk student import and administrator accounts, which can be suspended or change role
 - An audit log of administrator actions
 
 **Security**
