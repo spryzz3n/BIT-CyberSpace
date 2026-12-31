@@ -61,6 +61,10 @@ func TestQuestionRulesDecideWhatIsDealt(t *testing.T) {
 	if err := set(4, only("nobody"), off); !errors.Is(err, levels.ErrInvalidInput) {
 		t.Fatalf("a rule for an unknown student = %v; want ErrInvalidInput", err)
 	}
+	// Someone who became an administrator must not block saving a rule.
+	exec(t, f.flow.db, `UPDATE users SET role = 'admin' WHERE id = ?`, ravi)
+	must(set(0, all, only(raviID)))
+	exec(t, f.flow.db, `UPDATE users SET role = 'student' WHERE id = ?`, ravi)
 	level, err := f.levels.Get(ctx, levelID)
 	must(err)
 	if got := level.Questions[4].Rules; got.Default.For != levels.ForNobody || got.Omit.For != levels.ForNobody {

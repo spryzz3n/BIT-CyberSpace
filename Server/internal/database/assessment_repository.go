@@ -450,11 +450,14 @@ type dealtRow struct {
 	labID uint64
 }
 
-// dealQuestions picks the attempt's questions. Level 1 deals one random
-// question per pool and is out of the version's total. A built level deals
+// dealQuestions picks the attempt's questions. A level as it was imported
+// deals one random question per pool and is out of the version's total. A built level deals
 // questions_per_attempt questions: those that are default for the student,
 // then random ones, never those omitted for them. Its maximum is their marks and its
-// pass mark is pass_percent of that, so passScore is nil only for Level 1.
+// pass mark is pass_percent of that, so passScore is nil only for an imported level.
+//
+// The random ones are spread over the pools: each pool's questions are put in
+// a random order, and all the first ones go before any second one.
 func dealQuestions(ctx context.Context, tx *sql.Tx, req assessments.StartRequest) ([]dealtRow, float64, any, error) {
 	var perAttempt sql.NullInt64
 	var passPercent sql.NullFloat64
@@ -503,13 +506,20 @@ func dealQuestions(ctx context.Context, tx *sql.Tx, req assessments.StartRequest
 	}
 
 	rows, err := tx.QueryContext(ctx,
-		`SELECT q.id, q.code, q.lab_template_version_id
+		`SELECT id, code, lab_template_version_id FROM (
+        SELECT q.id, q.code, q.lab_template_version_id,
+               COALESCE(own.action, everyone.action, '') = 'default' AS fixed,
+               ROW_NUMBER() OVER (
+                   PARTITION BY q.pool
+                   ORDER BY COALESCE(own.action, everyone.action, '') = 'default' DESC, RAND()
+               ) AS place
         FROM assessment_questions q
         LEFT JOIN question_rules own ON own.question_id = q.id AND own.user_id = ?
         LEFT JOIN question_rules everyone ON everyone.question_id = q.id AND everyone.user_id IS NULL
         WHERE q.assessment_version_id = ? AND q.parent_question_id IS NULL
           AND COALESCE(own.action, everyone.action, '') <> 'omit'
-        ORDER BY COALESCE(own.action, everyone.action, '') = 'default' DESC, RAND()
+        ) bank
+        ORDER BY fixed DESC, place, RAND()
         LIMIT ?`,
 		req.UserID, req.VersionID, perAttempt.Int64)
 	if err != nil {

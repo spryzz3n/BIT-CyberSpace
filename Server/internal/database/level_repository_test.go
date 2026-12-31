@@ -277,6 +277,107 @@ func TestBuilderFilesAndDeletion(t *testing.T) {
 	}
 }
 
+// Level 1 is imported. Unpublishing it makes it a level like any other, still
+// dealing one question of each type and passed at the same share of the marks.
+func TestImportedLevelBecomesEditable(t *testing.T) {
+	flow := newFlowFixture(t)
+	builder, err := levels.NewService(NewLevelRepository(flow.db), NewAssessmentRepository(flow.db), zap.NewNop(),
+		levels.Config{AnswerKey: assessmentKey, FilesDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := builder.List(ctx)
+	must(err)
+	levelID := list[0].ID
+
+	// One student took it as it was imported.
+	taker, takerID := flow.student(t, "taker")
+	oldAttempt := flow.start(t, taker, takerID)
+	flow.solveAll(t, taker, oldAttempt)
+	if _, err := flow.service.Finish(ctx, taker, oldAttempt); err != nil {
+		t.Fatal(err)
+	}
+	before, err := flow.service.AdminAttempt(ctx, oldAttempt)
+	must(err)
+
+	must(builder.Unpublish(ctx, flow.admin, levelID))
+	level, err := builder.Get(ctx, levelID)
+	must(err)
+	if !level.Built || level.Status != levels.StatusDraft || level.QuestionsPerAttempt != 2 || level.PassPercent != 80 || len(level.Questions) != 3 {
+		t.Fatalf("unpublished Level 1 = %+v; want a built draft dealing 2, passed at 80%%", level)
+	}
+	first, nmap := level.Questions[0], level.Questions[2]
+	if first.Type != "wireshark" || first.Capture != "question1.pcap" || first.Marks != 50 || len(first.Answers) != 2 ||
+		nmap.Type != "nmap" || nmap.Image != "scenario1" {
+		t.Fatalf("questions = %+v; want their type, capture, lab and answers kept", level.Questions)
+	}
+
+	// An untouched copy still deals one question of each type.
+	must(builder.Publish(ctx, flow.admin, levelID))
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		userID, attemptID := flow.started(t, name)
+		view, err := flow.service.Attempt(ctx, userID, attemptID)
+		must(err)
+		if len(view.Questions) != 2 || view.Questions[0].Pool == view.Questions[1].Pool {
+			t.Fatalf("%s was dealt %+v; want one question of each type", name, view.Questions)
+		}
+	}
+
+	// Edit it: a new lab for the Nmap question, no capture for the first,
+	// and a second Nmap question.
+	must(builder.Unpublish(ctx, flow.admin, levelID))
+	level, err = builder.Get(ctx, levelID)
+	must(err)
+	first, nmap = level.Questions[0], level.Questions[2]
+	must(builder.UpdateQuestion(ctx, flow.admin, levelID, nmap.ID, levels.QuestionInput{
+		Prompt: "Scan the new target", Image: "scenario7",
+		Answers: []levels.AnswerInput{{ID: nmap.Answers[0].ID, Prompt: "Flag", Marks: 50}},
+	}))
+	must(builder.RemoveCapture(ctx, flow.admin, levelID, first.ID))
+	added, err := builder.CreateQuestion(ctx, flow.admin, levelID, levels.QuestionInput{
+		Type: "nmap", Prompt: "Another", Image: "scenario8", Answers: []levels.AnswerInput{answer("Flag", "x", 50)},
+	})
+	must(err)
+	if _, err := builder.CreateQuestion(ctx, flow.admin, levelID, levels.QuestionInput{
+		Type: "forensics", Prompt: "p", Answers: []levels.AnswerInput{answer("Flag", "x", 50)},
+	}); !errors.Is(err, levels.ErrInvalidInput) {
+		t.Fatalf("CreateQuestion() of an unknown type = %v; want ErrInvalidInput", err)
+	}
+	level, err = builder.Get(ctx, levelID)
+	must(err)
+	if q := level.Questions; q[0].Capture != "" || q[2].Image != "scenario7" || q[2].Type != "nmap" || q[3].ID != added || q[3].Type != "nmap" {
+		t.Fatalf("edited questions = %+v", q)
+	}
+
+	// Defaults beat the spread over types.
+	all, off := levels.AudienceInput{For: levels.ForAll}, levels.AudienceInput{For: levels.ForNobody}
+	for _, id := range []uint64{nmap.ID, added} {
+		must(builder.SetQuestionRules(ctx, flow.admin, levelID, id, levels.RulesInput{Default: all, Omit: off}))
+	}
+	must(builder.Publish(ctx, flow.admin, levelID))
+	userID, attemptID := flow.started(t, "g")
+	view, err := flow.service.Attempt(ctx, userID, attemptID)
+	must(err)
+	if len(view.Questions) != 2 || view.Questions[0].Pool != "nmap" || view.Questions[1].Pool != "nmap" {
+		t.Fatalf("dealt %+v; want the two defaults", view.Questions)
+	}
+
+	// The first attempt still has what it was taken with.
+	after, err := flow.service.AdminAttempt(ctx, oldAttempt)
+	must(err)
+	if after.Score != before.Score || len(after.Questions) != 2 || after.Questions[0].ID != before.Questions[0].ID ||
+		after.Questions[1].Prompt != before.Questions[1].Prompt || after.Questions[0].PcapFile != before.Questions[0].PcapFile {
+		t.Fatalf("old attempt = %+v; want it unchanged from %+v", after, before)
+	}
+}
+
 func TestBuilderRefusesImportedLevelAndBadInput(t *testing.T) {
 	flow := newFlowFixture(t) // Level 1, imported
 	builder, err := levels.NewService(NewLevelRepository(flow.db), NewAssessmentRepository(flow.db), zap.NewNop(),

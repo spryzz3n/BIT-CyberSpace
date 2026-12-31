@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Box, Download, FileUp, History, Lock, Pencil, Plus, Rocket, Trash2, Undo2, UserCheck } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Box, Download, FileUp, History, Lock, Network, Pencil, Plus, Rocket, Trash2, Undo2, UserCheck } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
@@ -9,7 +9,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/Toast'
 import { LevelSettingsForm, QuestionForm } from '../../features/levels/LevelForms'
 import { QuestionRulesForm } from '../../features/levels/QuestionRulesForm'
-import { formatBytes } from '../../lib/assessment'
+import { formatBytes, poolName } from '../../lib/assessment'
 import { errorMessage } from '../../services/api'
 import { levelsApi } from '../../services/levels'
 import type { Level, LevelQuestion, QuestionRule } from '../../types/levels'
@@ -83,9 +83,10 @@ export function LevelEditorPage() {
           <h2 className="page-heading mt-2">{level.name}</h2>
           <p className="mt-1 text-secondary">{level.title}</p>
         </div>
-        {level.built && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={() => setPending({ kind: 'delete' })}><Trash2 className="h-4 w-4" />Delete level</Button>
+            {level.built && (
+              <Button variant="ghost" onClick={() => setPending({ kind: 'delete' })}><Trash2 className="h-4 w-4" />Delete level</Button>
+            )}
             {level.status === 'draft' && (
               <Button disabled={!ready} onClick={() => setPending({ kind: 'publish' })}><Rocket className="h-4 w-4" />Publish</Button>
             )}
@@ -93,11 +94,10 @@ export function LevelEditorPage() {
               <Button variant="secondary" onClick={() => setPending({ kind: 'unpublish' })}><Undo2 className="h-4 w-4" />Unpublish to edit</Button>
             )}
           </div>
-        )}
       </div>
 
       {!level.built && (
-        <Notice icon={<Lock className="h-5 w-5" />}>This level was imported on the server and deals one Wireshark and one Nmap question. It is shown here but cannot be edited.</Notice>
+        <Notice icon={<Lock className="h-5 w-5" />}>This level was imported. Unpublish it to edit it like any other level. It keeps its questions, answers, labs, pass mark and results, and still gives each student one Wireshark and one Nmap question.</Notice>
       )}
       {level.built && level.status === 'published' && (
         <Notice icon={<Lock className="h-5 w-5" />}>
@@ -164,6 +164,7 @@ export function LevelEditorPage() {
               onEdit={() => setEditing({ question })}
               onDelete={() => setPending({ kind: 'deleteQuestion', question })}
               onRules={() => setRuling(question)}
+              onRemoveCapture={() => run(() => levelsApi.removeCapture(level.id, question.id), `Capture file removed from ${question.code}.`)}
               onUpload={(file) => run(() => levelsApi.uploadFile(level.id, question.id, file), `${file.name} uploaded.`)}
               onRemoveFile={(fileId) => run(() => levelsApi.removeFile(level.id, question.id, fileId), 'File removed.')}
             />
@@ -181,6 +182,7 @@ export function LevelEditorPage() {
         {editing && (
           <QuestionForm
             initial={editing.question}
+            typed={questions.some((q) => q.type !== 'scenario')}
             onCancel={closeEditor}
             onSubmit={async (input) => {
               const id = editing.question?.id
@@ -255,6 +257,7 @@ function QuestionCard({
   onEdit,
   onDelete,
   onRules,
+  onRemoveCapture,
   onUpload,
   onRemoveFile,
 }: {
@@ -264,6 +267,7 @@ function QuestionCard({
   onEdit: () => void
   onDelete: () => void
   onRules: () => void
+  onRemoveCapture: () => Promise<boolean>
   onUpload: (file: File) => Promise<boolean>
   onRemoveFile: (fileId: number) => Promise<boolean>
 }) {
@@ -274,6 +278,7 @@ function QuestionCard({
     <article className="surface" aria-label={`Question ${question.code}`}>
       <header className="flex flex-wrap items-center gap-3 border-b border-border p-4 sm:px-5">
         <span className="font-mono text-sm font-semibold text-strong">{question.code}</span>
+        {question.type !== 'scenario' && <StatusBadge tone="neutral">{poolName[question.type]}</StatusBadge>}
         <StatusBadge tone="info">{question.marks} marks</StatusBadge>
         {question.image ? (
           <span className="flex items-center gap-1.5 text-sm text-secondary"><Box className="h-4 w-4" /><span className="font-mono">{question.image}</span></span>
@@ -306,6 +311,18 @@ function QuestionCard({
           ))}
         </ol>
         <div className="flex flex-wrap items-center gap-2">
+          {question.capture && (
+            <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-medium text-strong">
+              <Network className="h-4 w-4" />
+              {question.capture}
+              {editable && (
+                <button className="rounded p-1 text-muted hover:bg-subtle hover:text-danger" aria-label={`Remove ${question.capture}`}
+                  onClick={() => void onRemoveCapture()}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </span>
+          )}
           {question.files.map((file) => (
             <span key={file.id} className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 ${file.present ? 'border-border' : 'border-amber-300 bg-amber-50'}`}>
               <a href={levelsApi.fileUrl(level.id, question.id, file.id)} className="inline-flex items-center gap-1.5 font-medium text-strong hover:text-primary">
@@ -337,7 +354,7 @@ function QuestionCard({
               </Button>
             </>
           )}
-          {!editable && question.files.length === 0 && <span className="text-muted">No files</span>}
+          {!editable && !question.capture && question.files.length === 0 && <span className="text-muted">No files</span>}
         </div>
       </div>
     </article>

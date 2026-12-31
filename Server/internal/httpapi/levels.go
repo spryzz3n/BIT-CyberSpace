@@ -35,6 +35,7 @@ func registerLevelRoutes(protected *gin.RouterGroup, handler *levelHandler) {
 	admin.POST("/:levelID/questions", handler.createQuestion)
 	admin.PUT("/:levelID/questions/:questionID", handler.updateQuestion)
 	admin.DELETE("/:levelID/questions/:questionID", handler.deleteQuestion)
+	admin.DELETE("/:levelID/questions/:questionID/capture", handler.removeCapture)
 	admin.PUT("/:levelID/questions/:questionID/rules", handler.setQuestionRules)
 	admin.POST("/:levelID/questions/:questionID/files", handler.uploadFile)
 	admin.GET("/:levelID/questions/:questionID/files/:fileID", handler.downloadFile)
@@ -184,6 +185,18 @@ func (h *levelHandler) deleteQuestion(c *gin.Context) {
 		return
 	}
 	if err := h.service.DeleteQuestion(c.Request.Context(), actorOf(c), levelID, questionID); err != nil {
+		h.fail(c, err)
+		return
+	}
+	h.reply(c, http.StatusOK, levelID)
+}
+
+func (h *levelHandler) removeCapture(c *gin.Context) {
+	levelID, questionID, ok := levelAndQuestion(c)
+	if !ok {
+		return
+	}
+	if err := h.service.RemoveCapture(c.Request.Context(), actorOf(c), levelID, questionID); err != nil {
 		h.fail(c, err)
 		return
 	}

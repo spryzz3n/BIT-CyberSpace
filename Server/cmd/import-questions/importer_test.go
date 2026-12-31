@@ -137,7 +137,7 @@ func TestQuestionPoolConstraints(t *testing.T) {
 	for name, query := range map[string]string{
 		"pcap path traversal": `UPDATE assessment_questions SET pcap_file = '../secret.pcap' WHERE code = 'wireshark-01'`,
 		"pcap with directory": `UPDATE assessment_questions SET pcap_file = 'PCAP/question1.pcap' WHERE code = 'wireshark-01'`,
-		"nmap without image":  `UPDATE assessment_questions SET lab_template_version_id = NULL WHERE code = 'nmap-01'`,
+		"capture on a child":  `UPDATE assessment_questions SET pcap_file = 'question1.pcap' WHERE code = 'wireshark-01-flag'`,
 		"pool on a child":     `UPDATE assessment_questions SET pool = 'nmap', difficulty = 'easy' WHERE code = 'wireshark-01-flag'`,
 		"unknown difficulty":  `UPDATE assessment_questions SET difficulty = 'medium' WHERE code = 'wireshark-01'`,
 	} {

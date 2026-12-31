@@ -63,8 +63,8 @@ function AssessmentBank({ assessment, search, pool }: { assessment: BankAssessme
       (q) => (pool === 'all' || q.pool === pool) && (!term || `${q.code} ${q.prompt} ${q.flagPrompts.join(' ')}`.toLowerCase().includes(term)),
     )
   }, [assessment.questions, search, pool])
-  const missing = assessment.questions.filter((q) => q.pool === 'wireshark' && !q.pcapPresent)
-  const count = (p: Pool, d: string) => assessment.questions.filter((q) => q.pool === p && q.difficulty === d).length
+  const missing = assessment.questions.filter((q) => q.pcapFile && !q.pcapPresent)
+  const count = (p: Pool, d?: string) => assessment.questions.filter((q) => q.pool === p && (d === undefined || q.difficulty === d)).length
 
   return (
     <section className="surface">
@@ -83,7 +83,7 @@ function AssessmentBank({ assessment, search, pool }: { assessment: BankAssessme
           {(['wireshark', 'nmap', 'scenario'] as const).filter((p) => assessment.questions.some((q) => q.pool === p)).map((p) => (
             <div key={p} className="contents">
               <dt className="text-secondary">{poolName[p]}</dt>
-              <dd className="font-medium text-strong">{p === 'scenario' ? `${count(p, '')} questions` : `${count(p, 'easy')} easy · ${count(p, 'hard')} hard`}</dd>
+              <dd className="font-medium text-strong">{assessment.questions.every((q) => q.pool !== p || q.difficulty) ? `${count(p, 'easy')} easy · ${count(p, 'hard')} hard` : `${count(p)} questions`}</dd>
             </div>
           ))}
         </dl>
@@ -116,7 +116,7 @@ function QuestionRow({ question }: { question: BankQuestion }) {
         {question.difficulty && <StatusBadge tone={question.difficulty === 'hard' ? 'warning' : 'neutral'}>{question.difficulty}</StatusBadge>}
         <span className="text-sm text-secondary">{question.points} pts · {question.flagPrompts.length} flag(s)</span>
         <span className="flex items-center gap-1.5 text-sm text-secondary">
-          {question.pool === 'wireshark' ? (
+          {question.pcapFile ? (
             <>
               {question.pcapPresent ? <CheckCircle2 className="h-4 w-4 text-success" /> : <AlertTriangle className="h-4 w-4 text-warning" />}
               <span className="font-mono">{question.pcapFile}</span>

@@ -3,9 +3,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { BusyLabel } from '../../components/ui/Feedback'
 import { ImageBuilder } from './ImageBuilder'
+import { poolName } from '../../lib/assessment'
 import { errorMessage } from '../../services/api'
 import { levelsApi } from '../../services/levels'
-import type { AnswerInput, LabImages, LevelInput, LevelQuestion, QuestionInput } from '../../types/levels'
+import type { AnswerInput, LabImages, LevelInput, LevelQuestion, QuestionInput, QuestionType } from '../../types/levels'
 
 export const emptyLevel: LevelInput = {
   name: '',
@@ -91,14 +92,18 @@ let rowKey = 0
 // answer left blank keeps the stored one.
 export function QuestionForm({
   initial,
+  typed,
   onSubmit,
   onCancel,
 }: {
   initial?: LevelQuestion
+  // Whether the level has questions of several types, so this needs one.
+  typed: boolean
   onSubmit: (input: QuestionInput) => Promise<void>
   onCancel: () => void
 }) {
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
+  const [type, setType] = useState<QuestionType | ''>(initial?.type ?? (typed ? '' : 'scenario'))
   const [lab, setLab] = useState<'none' | 'server' | 'build'>(initial?.image ? 'server' : 'none')
   const [image, setImage] = useState(initial?.image ?? '')
   const [answers, setAnswers] = useState<AnswerRow[]>(
@@ -114,9 +119,11 @@ export function QuestionForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (!type) return
     setBusy(true)
     try {
       await onSubmit({
+        type,
         prompt,
         image: lab === 'server' ? image.trim() : '',
         answers: answers.map(({ id, prompt: p, answer, marks }) => ({ id, prompt: p, answer, marks })),
@@ -132,6 +139,14 @@ export function QuestionForm({
         <Field label="Question" hint="The scenario as students read it">
           <textarea className="input min-h-32 resize-y" required maxLength={20000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         </Field>
+        {typed && (
+          <Field label="Type" hint="Each student's questions are spread evenly over the types">
+            <select className="input" required value={type} onChange={(e) => setType(e.target.value as QuestionType)}>
+              <option value="" disabled>Choose a type</option>
+              {(['wireshark', 'nmap', 'scenario'] as const).map((t) => <option key={t} value={t}>{poolName[t]}</option>)}
+            </select>
+          </Field>
+        )}
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium text-strong">Lab</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-strong">
