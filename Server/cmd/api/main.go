@@ -23,6 +23,7 @@ import (
 	"github.com/G6kco/CyberSpace/internal/labs"
 	"github.com/G6kco/CyberSpace/internal/labs/docker"
 	"github.com/G6kco/CyberSpace/internal/levels"
+	"github.com/G6kco/CyberSpace/internal/materials"
 	"github.com/G6kco/CyberSpace/internal/users"
 	"github.com/G6kco/CyberSpace/logger"
 	"github.com/gin-gonic/gin"
@@ -187,6 +188,7 @@ func run() error {
 		return fmt.Errorf("initialize accounts: %w", err)
 	}
 	application.Users = userService
+	application.Materials = materials.NewService(database.NewMaterialRepository(db), assessmentRepository, log)
 
 	// Gin's debug mode prints every route and warns on startup; production
 	// runs quiet.

@@ -11,6 +11,7 @@ export const navigation = {
     { label: 'Labs', to: '/admin/labs', icon: Container },
     { label: 'Levels', to: '/admin/levels', icon: Layers },
     { label: 'Question Bank', to: '/admin/assessments', icon: ShieldCheck },
+    { label: 'Learning Materials', to: '/admin/materials', icon: BookOpen },
     { label: 'Students', to: '/admin/students', icon: Users },
     { label: 'Administrators', to: '/admin/administrators', icon: UserCog },
   ],

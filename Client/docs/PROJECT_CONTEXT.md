@@ -70,6 +70,5 @@ An administrator can make a student an administrator, or the reverse, but cannot
 
 ## Not built yet
 
-- API-backed learning materials and lesson progress.
 - Booking integration, notifications and email.
 - Proctoring or anti-cheat features.

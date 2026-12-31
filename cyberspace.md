@@ -29,7 +29,7 @@ CyberSpace is for authorized college training only. The server enforces access, 
 | Level builder and file uploads | Working |
 | Student import, administrator accounts | Working |
 | Docker labs | Working; needs Docker on the API's host |
-| Learning materials | Demo data in the browser. Progress is lost on refresh; the database tables exist, but there are no API routes yet |
+| Learning materials | Levels and links in the database, managed by administrators and separate from test levels. Each student's progress is saved |
 
 Bookings are arranged outside CyberSpace; it does not store or import them.
 

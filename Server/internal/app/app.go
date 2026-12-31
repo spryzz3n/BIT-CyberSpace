@@ -11,6 +11,7 @@ import (
 	"github.com/G6kco/CyberSpace/internal/config"
 	"github.com/G6kco/CyberSpace/internal/labs"
 	"github.com/G6kco/CyberSpace/internal/levels"
+	"github.com/G6kco/CyberSpace/internal/materials"
 	"github.com/G6kco/CyberSpace/internal/users"
 	"go.uber.org/zap"
 )
@@ -38,6 +39,8 @@ type App struct {
 	Labs *labs.Monitor
 	// Users creates student and administrator accounts, set by main.
 	Users *users.Service
+	// Materials is the learning library, set by main.
+	Materials *materials.Service
 }
 
 // New creates a dependency container and rejects incomplete startup wiring.

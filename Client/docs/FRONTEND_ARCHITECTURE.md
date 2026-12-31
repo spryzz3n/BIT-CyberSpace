@@ -20,12 +20,12 @@ src/
     monitoring/      monitoring action tests
   hooks/             polling and countdown clock
   lib/               assessment labels, formatting, optional WebMCP bridge
-  mocks/             demo learning materials, and users for tests
+  mocks/             users for tests
   pages/
     admin/           monitoring, levels, question bank, students, administrators
     student/         learning, assessments, test portal, workspace
   routes/            route tree and navigation
-  services/          API clients, and the demo learning repository
+  services/          API clients
   test/              shared test setup and render harness
   types/             API, domain and optional browser API types
 ```
@@ -49,7 +49,7 @@ The guards are a convenience, not a security boundary: the server checks the ses
 | `services/assessments.ts` | Student assessments, and administrator monitoring, question bank and student records |
 | `services/levels.ts` | Level builder |
 | `services/users.ts` | Student import and administrator accounts |
-| `services/repositories.ts` | `PlatformRepository`: learning materials from demo data |
+| `services/materials.ts` | The learning library, for students and administrators |
 
 To connect learning to the API, add an implementation of `PlatformRepository` that makes HTTP requests. Its pages already depend only on that interface.
 
@@ -69,7 +69,3 @@ To connect learning to the API, add an implementation of `PlatformRepository` th
 ## Design tokens
 
 `src/styles.css` defines the Tailwind theme tokens and shared form, heading and surface styles. JSX uses semantic utilities such as `bg-primary` and `text-secondary` instead of hex values.
-
-## Optional WebMCP tool
-
-Where the browser supports `document.modelContext`, `WebMcpBridge` registers one tool that updates lesson completion in the demo learning repository. Other browsers ignore it.

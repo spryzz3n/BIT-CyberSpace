@@ -1,6 +1,6 @@
 # CyberSpace Client
 
-The web client for CyberSpace, with separate student and administrator workspaces. It talks to the Go API in `../Server`. Only the learning library still uses demo data.
+The web client for CyberSpace, with separate student and administrator workspaces. It talks to the Go API in `../Server`.
 
 ## Technology
 
@@ -51,7 +51,6 @@ The session is an HTTP-only cookie set by the API. Route guards here are for nav
 
 ## Current limitations
 
-- Learning materials come from `src/mocks/data.ts`, and lesson progress resets on refresh.
 - Live pages poll the API; there are no push updates.
 - Bookings are handled outside the platform.
 

@@ -79,6 +79,14 @@ func NewRouter(application *app.App) *gin.Engine {
 			})
 			application.Logger.Info("Account routes registered")
 		}
+		if application.Materials != nil {
+			guarded := protected.Group("", requireOrigin(application.Config.FrontendURL))
+			registerMaterialRoutes(guarded, &materialHandler{
+				service: application.Materials,
+				logger:  application.Logger,
+			})
+			application.Logger.Info("Learning material routes registered")
+		}
 
 		application.Logger.Info("Authentication routes registered")
 	}
