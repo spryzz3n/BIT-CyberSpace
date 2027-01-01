@@ -29,6 +29,7 @@ const lockName = "cyberspace_integration_tests"
 // tables lists every table tests write to, children before parents, since
 // foreign keys restrict deleting a parent that still has rows.
 var tables = []string{
+	"material_progress", "materials", "material_levels",
 	"orchestration_jobs", "ip_allocations", "lab_instance_services", "lab_instances",
 	"network_addresses", "network_pools", "docker_hosts",
 	"audit_logs", "attempt_events", "attempt_question_results", "question_submissions",

@@ -15,6 +15,7 @@ import { AdministratorsPage } from '../pages/admin/AdministratorsPage'
 import { AssessmentManagementPage } from '../pages/admin/AssessmentManagementPage'
 import { LevelsPage } from '../pages/admin/LevelsPage'
 import { LevelEditorPage } from '../pages/admin/LevelEditorPage'
+import { MaterialsPage } from '../pages/admin/MaterialsPage'
 import { roleLanding } from './navigation'
 import type { ReactNode } from 'react'
 import type { Role } from '../types/domain'
@@ -54,7 +55,7 @@ export function AppRoutes() {
     <Route element={<RequireAuth><AppShell /></RequireAuth>}>
       <Route path="student" element={<RequireRole role="student"><Navigate to="/student/learning" replace /></RequireRole>} />
       <Route path="student/learning" element={<RequireRole role="student"><LearningPage /></RequireRole>} />
-      <Route path="student/learning/:materialId" element={<RequireRole role="student"><MaterialDetailPage /></RequireRole>} />
+      <Route path="student/learning/:levelId" element={<RequireRole role="student"><MaterialDetailPage /></RequireRole>} />
       <Route path="student/assessments" element={<RequireRole role="student"><AssessmentsPage /></RequireRole>} />
       <Route path="student/lobby" element={<RequireRole role="student"><LobbyPage /></RequireRole>} />
       <Route path="student/attempts/:attemptId" element={<RequireRole role="student"><AssessmentWorkspacePage /></RequireRole>} />
@@ -64,6 +65,7 @@ export function AppRoutes() {
       <Route path="admin/assessments" element={<RequireRole role="admin"><AssessmentManagementPage /></RequireRole>} />
       <Route path="admin/levels" element={<RequireRole role="admin"><LevelsPage /></RequireRole>} />
       <Route path="admin/levels/:levelId" element={<RequireRole role="admin"><LevelEditorPage /></RequireRole>} />
+      <Route path="admin/materials" element={<RequireRole role="admin"><MaterialsPage /></RequireRole>} />
       <Route path="admin/students" element={<RequireRole role="admin"><StudentsPage /></RequireRole>} />
       <Route path="admin/administrators" element={<RequireRole role="admin"><AdministratorsPage /></RequireRole>} />
     </Route>

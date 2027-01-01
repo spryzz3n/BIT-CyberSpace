@@ -22,7 +22,7 @@
 - **Reason:** Backend replacement should not require rewriting page components, and deterministic seed data keeps tests repeatable.
 - **Alternatives considered:** Importing mock arrays directly; a global state library; browser-storage persistence for all records.
 - **Consequences:** Mutations are session-local and filters are currently client-side. An API implementation can replace the repository later.
-- **Status:** Superseded, except for learning materials. Other pages call the API through `src/services/`.
+- **Status:** Superseded. Pages call the API through `src/services/`.
 
 ## 2026-09-10 — Local storage only for the demo session
 

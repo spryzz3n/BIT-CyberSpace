@@ -12,7 +12,7 @@ A college platform for cybersecurity learning and supervised, hands-on assessmen
 
 **For students**
 
-- Learning library covering different cybersecurity domains (demo content for now)
+- Learning library by level, with progress each student ticks off and links administrators manage
 - Levels that unlock one at a time, with random questions in every attempt
 - A separate Docker lab, with its own address, for each question that needs one
 - Answers checked immediately, with a countdown kept by the server
@@ -168,7 +168,6 @@ GitHub Actions runs all of this, database tests included, on every pull request.
 
 ## Current limitations
 
-- Learning materials are demo data, and lesson progress is lost on refresh.
 - Bookings are arranged outside the platform.
 
 ## Contributing

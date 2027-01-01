@@ -20,8 +20,8 @@ Every page load calls `GET /me` to find the signed-in user. Signing out calls `D
 | Route | Purpose | API calls |
 | --- | --- | --- |
 | `/student` | Redirect to `/student/learning` | None |
-| `/student/learning` | Search and filter the learning library | None: demo data |
-| `/student/learning/:materialId` | Read a material and mark lessons complete | None: demo data |
+| `/student/learning` | Levels of the learning library with saved progress | `GET /learning` |
+| `/student/learning/:levelId` | Open a level's materials and tick them off | `GET /learning`, `PUT /learning/materials/:id` |
 | `/student/assessments` | See the current level, cooldown and attempt history | `GET /student/assessment` |
 | `/student/lobby` | Test portal: wait for attendance and the start | `POST /student/lobby/heartbeat`, `DELETE /student/lobby` |
 | `/student/attempts/:attemptId` | Workspace: questions, files, lab addresses, answers, timer | `GET /student/attempts/:id`, `POST …/answers`, `POST …/finish`, `GET …/questions/:questionId/pcap`, `GET …/files/:fileId` |
@@ -38,6 +38,7 @@ In production, `/api/v1/student/` is reachable only from the lab network. Elsewh
 | `/admin/levels` | List and create levels | `GET /admin/levels`, `POST /admin/levels` |
 | `/admin/levels/:levelId` | Edit a draft level, its questions and files; publish, unpublish or delete it | `GET`, `PUT` and `DELETE /admin/levels/:id`, `POST …/publish`, `POST …/unpublish`, the `…/questions`, `…/rules`, `…/capture` and `…/files` routes, `GET /admin/lab-images`, and the `/admin/lab-builds` routes for building images |
 | `/admin/assessments` | Question bank: published questions, read-only | `GET /admin/question-bank` |
+| `/admin/materials` | Manage the learning library; separate from test levels | `/admin/learning` and below |
 | `/admin/students` | Search records, import an `.xlsx` list, suspend or reactivate students, and make one an administrator | `GET /admin/students`, `POST /admin/students/import`, `PUT /admin/accounts/:id/status`, `PUT /admin/accounts/:id/role` |
 | `/admin/administrators` | List, add, suspend and reactivate administrators, and make one a student | `GET /admin/admins`, `POST /admin/admins`, `PUT /admin/accounts/:id/status`, `PUT /admin/accounts/:id/role` |
 

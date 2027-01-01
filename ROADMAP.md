@@ -59,7 +59,6 @@ Not planned: choosing a lab network, because the server has only one.
 
 ## Later
 
-- Real learning materials that administrators can edit, with saved lesson progress
 
 ### Automatic deployment
 
