@@ -15,6 +15,8 @@ export interface LabRecord {
   stoppedAt: string | null
   error?: string
   hasOutput: boolean
+  /** The lab ended and its log can be downloaded. */
+  logSaved: boolean
 }
 
 export interface LabOutput {

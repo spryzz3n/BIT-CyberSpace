@@ -23,7 +23,7 @@ A college platform for cybersecurity learning and supervised, hands-on assessmen
 - Default and omitted questions, for everyone or for chosen students
 - Lab images picked from the server, or built there from an uploaded `.zip`
 - Attendance, test start, and live monitoring of every attempt
-- Live output of running labs, and saved output of finished ones
+- Live output of running labs, and a log analysis page with the activity and saved lab logs of each attempt
 - Bulk student import and administrator accounts, which can be suspended or change role
 - An audit log of administrator actions
 

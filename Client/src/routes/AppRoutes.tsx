@@ -10,6 +10,8 @@ import { AssessmentWorkspacePage } from '../pages/student/AssessmentWorkspacePag
 import { LobbyPage } from '../pages/student/LobbyPage'
 import { MonitoringPage } from '../pages/admin/MonitoringPage'
 import { LabsPage } from '../pages/admin/LabsPage'
+import { LogsPage } from '../pages/admin/LogsPage'
+import { AttemptLogPage } from '../pages/admin/AttemptLogPage'
 import { StudentsPage } from '../pages/admin/StudentsPage'
 import { AdministratorsPage } from '../pages/admin/AdministratorsPage'
 import { LevelsPage } from '../pages/admin/LevelsPage'
@@ -61,6 +63,8 @@ export function AppRoutes() {
       <Route path="admin" element={<RequireRole role="admin"><Navigate to="/admin/monitoring" replace /></RequireRole>} />
       <Route path="admin/monitoring" element={<RequireRole role="admin"><MonitoringPage /></RequireRole>} />
       <Route path="admin/labs" element={<RequireRole role="admin"><LabsPage /></RequireRole>} />
+      <Route path="admin/logs" element={<RequireRole role="admin"><LogsPage /></RequireRole>} />
+      <Route path="admin/logs/:attemptId" element={<RequireRole role="admin"><AttemptLogPage /></RequireRole>} />
       <Route path="admin/assessments" element={<Navigate to="/admin/levels" replace />} />
       <Route path="admin/levels" element={<RequireRole role="admin"><LevelsPage /></RequireRole>} />
       <Route path="admin/levels/:levelId" element={<RequireRole role="admin"><LevelEditorPage /></RequireRole>} />

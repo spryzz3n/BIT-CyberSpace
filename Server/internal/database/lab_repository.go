@@ -660,10 +660,8 @@ func truncate(s string, limit int) string {
 	return s
 }
 
-func (r *LabRepository) LabRecords(ctx context.Context, search string, limit int) ([]labs.Record, error) {
-	pattern := "%" + escapeLike(search) + "%"
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT li.id, li.attempt_id, li.status, u.display_name, u.email,
+// labRecordQuery selects what scanLabRecords reads, without a condition.
+const labRecordQuery = `SELECT li.id, li.attempt_id, li.status, u.display_name, u.email,
             COALESCE(sp.register_number, ''), l.name, COALESCE(q.code, ''), ltv.yaml_spec,
             (SELECT na.ip_address
              FROM lab_instance_services s
@@ -682,10 +680,19 @@ func (r *LabRepository) LabRecords(ctx context.Context, search string, limit int
         JOIN users u ON u.id = g.user_id
         LEFT JOIN student_profiles sp ON sp.user_id = u.id
         LEFT JOIN assessment_questions q ON q.id = li.question_id
-        WHERE (? = '' OR u.display_name LIKE ? OR u.email LIKE ? OR sp.register_number LIKE ?)
+`
+
+func (r *LabRepository) LabRecords(ctx context.Context, search string, limit int) ([]labs.Record, error) {
+	pattern := "%" + escapeLike(search) + "%"
+	return r.labRecords(ctx,
+		`WHERE (? = '' OR u.display_name LIKE ? OR u.email LIKE ? OR sp.register_number LIKE ?)
         ORDER BY li.active_attempt_id IS NULL, li.id DESC
         LIMIT ?`,
 		search, pattern, pattern, pattern, limit)
+}
+
+func (r *LabRepository) labRecords(ctx context.Context, condition string, args ...any) ([]labs.Record, error) {
+	rows, err := r.db.QueryContext(ctx, labRecordQuery+condition, args...)
 	if err != nil {
 		return nil, err
 	}

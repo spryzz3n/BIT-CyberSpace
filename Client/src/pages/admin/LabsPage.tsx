@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
 import { Drawer } from '../../components/ui/Drawer'
 import { EmptyState, ErrorState, LoadingSkeleton } from '../../components/ui/Feedback'
@@ -6,16 +7,10 @@ import { SearchInput } from '../../components/ui/SearchInput'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { LabOutputView } from '../../features/labs/LabOutputView'
 import { usePolling } from '../../hooks/usePolling'
-import { labLabel } from '../../lib/assessment'
 import { formatDateTime } from '../../lib/format'
+import { isActiveLab as isActive, labRecordStatus as labStatus } from '../../lib/labs'
 import { labsApi } from '../../services/labs'
 import type { LabRecord } from '../../types/labs'
-
-const isActive = (lab: LabRecord) => lab.status !== 'stopped' && lab.status !== 'failed'
-
-function labStatus(lab: LabRecord) {
-  return lab.status === 'stopping' ? { label: 'Stopping', tone: 'warning' as const } : labLabel(lab.status)
-}
 
 export function LabsPage() {
   const [search, setSearch] = useState('')
@@ -33,7 +28,7 @@ export function LabsPage() {
         <p className="eyebrow">Student labs</p>
         <h2 className="page-heading">Labs</h2>
         <p className="mt-2 max-w-2xl text-secondary">
-          See what each lab prints while it runs, and the saved output of labs that have ended.
+          See what each lab prints while it runs. Saved logs of labs that have ended are under <Link className="font-semibold text-primary hover:text-primary-dark" to="/admin/logs">Log analysis</Link>.
         </p>
       </div>
       <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by student name, email, or register number" maxLength={100} />
@@ -53,14 +48,11 @@ function LabLists({ search }: { search: string }) {
   // The list keeps refreshing, so an open lab's status stays current.
   const current = opened && (data.find((lab) => lab.id === opened.id) ?? opened)
   const running = data.filter(isActive)
-  const finished = data.filter((lab) => !isActive(lab))
   return (
     <>
       {error && <p role="alert" className="text-sm text-danger">{error} Showing the last known state.</p>}
       <LabTable title="Running now" labs={running} onOpen={setOpened}
         empty={{ title: 'No labs running', description: search ? 'No running lab matches this search.' : 'Labs appear here when a test starts.' }} />
-      <LabTable title="Finished" labs={finished} onOpen={setOpened}
-        empty={{ title: 'No finished labs', description: search ? 'No finished lab matches this search.' : 'Labs that have ended appear here.' }} />
       <Drawer
         open={Boolean(current)}
         width="max-w-4xl"
@@ -123,18 +115,12 @@ function LabTable({ title, labs, empty, onOpen }: {
                       </td>
                       <td className="py-3 pr-3">
                         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-                        {lab.error && <p className="mt-1 max-w-xs break-words text-xs text-danger">{lab.error}</p>}
                       </td>
                       <td className="whitespace-nowrap py-3 pr-3 text-secondary">
                         {formatDateTime(lab.createdAt)}
-                        {lab.stoppedAt && <p className="text-xs text-muted">Ended {formatDateTime(lab.stoppedAt)}</p>}
                       </td>
                       <td className="py-3 text-right">
-                        {lab.hasOutput ? (
-                          <Button variant="secondary" aria-label={`View output of ${lab.student}'s lab #${lab.id}`} onClick={() => onOpen(lab)}>View output</Button>
-                        ) : (
-                          <span className="text-xs text-muted">No saved output</span>
-                        )}
+                        <Button variant="secondary" aria-label={`View output of ${lab.student}'s lab #${lab.id}`} onClick={() => onOpen(lab)}>View output</Button>
                       </td>
                     </tr>
                   )
