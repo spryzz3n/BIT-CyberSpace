@@ -79,11 +79,18 @@ type Question struct {
 	Type  string `json:"type"`
 	Image string `json:"image"`
 	// Capture names the capture file an imported question came with.
-	Capture string   `json:"capture"`
-	Marks   float64  `json:"marks"`
-	Answers []Answer `json:"answers"`
-	Files   []File   `json:"files"`
-	Rules   Rules    `json:"rules"`
+	Capture string `json:"capture"`
+	// CapturePresent reports whether that file is on the server.
+	CapturePresent bool `json:"capturePresent"`
+	// Difficulty is easy, hard or empty; only imported questions have one.
+	Difficulty string `json:"difficulty"`
+	// TimesDealt counts attempts at every version of the level that were
+	// dealt the question with this code.
+	TimesDealt int      `json:"timesDealt"`
+	Marks      float64  `json:"marks"`
+	Answers    []Answer `json:"answers"`
+	Files      []File   `json:"files"`
+	Rules      Rules    `json:"rules"`
 }
 
 // Answer is one answer slot of a question, without its expected value.

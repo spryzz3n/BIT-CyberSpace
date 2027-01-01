@@ -128,24 +128,6 @@ export interface AdminAttempt extends AttemptSummary {
   questions: DealtQuestion[]
 }
 
-export interface BankQuestion {
-  id: number
-  code: string
-  pool: Pool
-  difficulty: Difficulty
-  prompt: string
-  points: number
-  flagPrompts: string[]
-  pcapFile?: string
-  pcapPresent: boolean
-  image?: string
-  timesDealt: number
-}
-
-export interface BankAssessment extends AssessmentInfo {
-  questions: BankQuestion[]
-}
-
 export interface StudentRecord extends StudentRef {
   levelsPassed: number
   lastAttempt: AttemptSummary | null

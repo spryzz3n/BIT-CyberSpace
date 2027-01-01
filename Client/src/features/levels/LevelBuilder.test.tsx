@@ -10,7 +10,7 @@ const draft = (patch: Record<string, unknown> = {}) => ({
 })
 
 const question = (id: number, marks: number, image = '') => ({
-  id, code: `q-0${id}`, prompt: `Scenario ${id}`, type: 'scenario', capture: '', image, marks,
+  id, code: `q-0${id}`, prompt: `Scenario ${id}`, type: 'scenario', capture: '', capturePresent: false, difficulty: '', timesDealt: 0, image, marks,
   answers: [{ id: id * 10, prompt: 'Flag', marks }], files: [],
   rules: { default: { for: 'off', students: [] }, omit: { for: 'off', students: [] } },
 })
@@ -158,10 +158,40 @@ describe('level builder', () => {
     expect(await screen.findByText('No levels yet')).toBeInTheDocument()
   })
 
+  it('searches and filters the questions, and warns of a missing capture', async () => {
+    const user = userEvent.setup()
+    mockApi('GET', '/api/v1/admin/levels/2', draft({ status: 'published', questions: [
+      { ...question(1, 50), code: 'wireshark-01', type: 'wireshark', capture: 'lost.pcap', difficulty: 'hard', timesDealt: 4 },
+      { ...question(2, 50, 'scenario7'), code: 'nmap-06', type: 'nmap' },
+      { ...question(3, 50, 'scenario6'), code: 'nmap-07', type: 'nmap' },
+    ] }))
+    renderApp('/admin/levels/2')
+    const first = await screen.findByRole('article', { name: 'Question wireshark-01' })
+    expect(within(first).getByText('Hard')).toBeInTheDocument()
+    expect(within(first).getByText('Given 4×')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('1 file(s) are missing on the server: lost.pcap')
+
+    await user.selectOptions(screen.getByLabelText('Type'), 'nmap')
+    expect(screen.getByText('2 of 3 questions')).toBeInTheDocument()
+    await user.type(screen.getByRole('searchbox'), 'SCENARIO6')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByRole('article', { name: 'Question nmap-07' })).toBeInTheDocument()
+    await user.type(screen.getByRole('searchbox'), 'x')
+    await user.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+  })
+
+  it('has no separate question bank', async () => {
+    mockApi('GET', '/api/v1/admin/levels', { levels: [draft()] })
+    renderApp('/admin/assessments')
+    expect(await screen.findByRole('heading', { name: 'Levels' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Question Bank' })).not.toBeInTheDocument()
+  })
+
   it('makes the imported level editable, keeping question types and captures', async () => {
     const user = userEvent.setup()
     const questions = [
-      { ...question(1, 50), code: 'wireshark-01', type: 'wireshark', capture: 'question1.pcap' },
+      { ...question(1, 50), code: 'wireshark-01', type: 'wireshark', capture: 'question1.pcap', capturePresent: true },
       { ...question(2, 50, 'scenario1'), code: 'nmap-01', type: 'nmap' },
     ]
     const level = draft({ name: 'Level 1', questionCount: 2, questions })

@@ -9,7 +9,7 @@ CyberSpace is a college platform for authorized cybersecurity education. Student
 ## Roles
 
 - **Student:** learning materials, assessments, the test portal and the attempt workspace.
-- **Administrator:** monitoring, levels, question bank, student records and administrator accounts.
+- **Administrator:** monitoring, levels and their questions, learning materials, student records and administrator accounts.
 
 A user has one role and cannot open the other role's pages. There is no separate instructor role.
 

@@ -119,7 +119,6 @@ func TestAssessmentRoutesEnforceRoles(t *testing.T) {
 		{"student on admin lobby", http.MethodGet, "/api/v1/admin/lobby", student, "", http.StatusForbidden},
 		{"student starts a test", http.MethodPost, "/api/v1/admin/lobby/start", student, `{"studentIds":["x"]}`, http.StatusForbidden},
 		{"student revokes", http.MethodPost, "/api/v1/admin/attempts/1/revoke", student, `{"reason":"x"}`, http.StatusForbidden},
-		{"student reads question bank", http.MethodGet, "/api/v1/admin/question-bank", student, "", http.StatusForbidden},
 		{"admin lobby", http.MethodGet, "/api/v1/admin/lobby", admin, "", http.StatusOK},
 		{"admin on student overview", http.MethodGet, "/api/v1/student/assessment", admin, "", http.StatusForbidden},
 		{"admin submits a flag", http.MethodPost, "/api/v1/student/attempts/1/answers", admin, `{"questionId":1,"answer":"x"}`, http.StatusForbidden},

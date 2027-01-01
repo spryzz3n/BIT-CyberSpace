@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Drawer } from '../../components/ui/Drawer'
 import { BusyLabel, EmptyState, ErrorState, LoadingSkeleton } from '../../components/ui/Feedback'
+import { SearchInput } from '../../components/ui/SearchInput'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/Toast'
 import { LevelSettingsForm, QuestionForm } from '../../features/levels/LevelForms'
@@ -12,7 +13,7 @@ import { QuestionRulesForm } from '../../features/levels/QuestionRulesForm'
 import { formatBytes, poolName } from '../../lib/assessment'
 import { errorMessage } from '../../services/api'
 import { levelsApi } from '../../services/levels'
-import type { Level, LevelQuestion, QuestionRule } from '../../types/levels'
+import type { Level, LevelQuestion, QuestionRule, QuestionType } from '../../types/levels'
 
 type Pending = { kind: 'publish' | 'unpublish' | 'delete' } | { kind: 'deleteQuestion'; question: LevelQuestion }
 type Editing = { question?: LevelQuestion } | null
@@ -24,6 +25,8 @@ export function LevelEditorPage() {
   const [editing, setEditing] = useState<Editing>(null)
   const [ruling, setRuling] = useState<LevelQuestion | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [search, setSearch] = useState('')
+  const [type, setType] = useState<QuestionType | 'all'>('all')
   const navigate = useNavigate()
   const { notify } = useToast()
   const closeEditor = useCallback(() => setEditing(null), [])
@@ -50,6 +53,8 @@ export function LevelEditorPage() {
     }
   }
 
+  const showAll = () => { setSearch(''); setType('all') }
+
   if (!Number.isInteger(levelId) || levelId <= 0) return <ErrorState message="This level does not exist." />
   if (!level && !error) return <LoadingSkeleton rows={6} />
   if (!level) return <ErrorState message={error} onRetry={load} />
@@ -65,7 +70,15 @@ export function LevelEditorPage() {
   const highest = sum(fixed) + sum(random.slice(0, left))
   const lowest = sum(fixed) + (left ? sum(random.slice(-left)) : 0)
   const ready = questions.length >= dealt && questions.every((q) => q.answers.length > 0)
-  const missingFiles = questions.flatMap((q) => q.files.filter((f) => !f.present))
+  const missingFiles = questions.flatMap((q) => [
+    ...(q.capture && !q.capturePresent ? [q.capture] : []),
+    ...q.files.filter((f) => !f.present).map((f) => f.name),
+  ])
+  const types = (Object.keys(poolName) as QuestionType[]).filter((t) => questions.some((q) => q.type === t))
+  const term = search.trim().toLowerCase()
+  const shown = questions.filter((q) =>
+    (type === 'all' || q.type === type) &&
+    (!term || [q.code, q.prompt, q.image, q.capture, ...q.answers.map((a) => a.prompt), ...q.files.map((f) => f.name)].join(' ').toLowerCase().includes(term)))
 
   return (
     <div className="space-y-6">
@@ -112,7 +125,7 @@ export function LevelEditorPage() {
       )}
       {missingFiles.length > 0 && (
         <Notice icon={<AlertTriangle className="h-5 w-5" />} tone="warning">
-          {missingFiles.length} file(s) are missing from the server's files directory: {missingFiles.map((f) => f.name).join(', ')}.
+          {missingFiles.length} file(s) are missing on the server: {missingFiles.join(', ')}. Students given these questions cannot download them.
         </Notice>
       )}
 
@@ -152,10 +165,27 @@ export function LevelEditorPage() {
             <Button onClick={() => setEditing({})}><Plus className="h-4 w-4" />Add question</Button>
           )}
         </div>
+        {questions.length > 1 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput className="min-w-60 flex-1" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search questions, images and files" />
+            {types.length > 1 && (
+              <label>
+                <span className="sr-only">Type</span>
+                <select className="input" value={type} onChange={(e) => setType(e.target.value as QuestionType | 'all')}>
+                  <option value="all">All types</option>
+                  {types.map((t) => <option key={t} value={t}>{poolName[t]}</option>)}
+                </select>
+              </label>
+            )}
+            <span className="text-sm text-secondary" role="status">{shown.length} of {questions.length} questions</span>
+          </div>
+        )}
         {questions.length === 0 ? (
           <EmptyState title="No questions yet" description={`Add at least ${dealt} question(s); each student is dealt ${dealt} at random.`} />
+        ) : shown.length === 0 ? (
+          <EmptyState title="No questions match" description="Change the search or the type." action={<Button variant="secondary" onClick={showAll}>Show all</Button>} />
         ) : (
-          questions.map((question) => (
+          shown.map((question) => (
             <QuestionCard
               key={question.id}
               level={level}
@@ -190,7 +220,10 @@ export function LevelEditorPage() {
                 () => (id ? levelsApi.updateQuestion(level.id, id, input) : levelsApi.createQuestion(level.id, input)),
                 id ? 'Question saved.' : 'Question added.',
               )
-              if (saved) setEditing(null)
+              if (!saved) return
+              setEditing(null)
+              // A new question must not be hidden by a filter.
+              if (!id) showAll()
             }}
           />
         )}
@@ -279,6 +312,7 @@ function QuestionCard({
       <header className="flex flex-wrap items-center gap-3 border-b border-border p-4 sm:px-5">
         <span className="font-mono text-sm font-semibold text-strong">{question.code}</span>
         {question.type !== 'scenario' && <StatusBadge tone="neutral">{poolName[question.type]}</StatusBadge>}
+        {question.difficulty && <StatusBadge tone={question.difficulty === 'hard' ? 'warning' : 'neutral'}>{question.difficulty === 'hard' ? 'Hard' : 'Easy'}</StatusBadge>}
         <StatusBadge tone="info">{question.marks} marks</StatusBadge>
         {question.image ? (
           <span className="flex items-center gap-1.5 text-sm text-secondary"><Box className="h-4 w-4" /><span className="font-mono">{question.image}</span></span>
@@ -287,7 +321,8 @@ function QuestionCard({
         )}
         <RuleBadge label="Default" tone="success" rule={question.rules.default} />
         <RuleBadge label="Omitted" tone="warning" rule={question.rules.omit} />
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex items-center gap-1">
+          <span className="mr-2 text-xs text-muted">{question.timesDealt > 0 ? `Given ${question.timesDealt}×` : 'Not given yet'}</span>
           {/* Also on published levels: this does not change the question. */}
           {level.built && (
             <Button variant="ghost" onClick={onRules} aria-label={`Default or omit ${question.code}`}><UserCheck className="h-4 w-4" />Default / omit</Button>
@@ -312,7 +347,7 @@ function QuestionCard({
         </ol>
         <div className="flex flex-wrap items-center gap-2">
           {question.capture && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-medium text-strong">
+            <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium text-strong ${question.capturePresent ? 'border-border' : 'border-amber-300 bg-amber-50'}`}>
               <Network className="h-4 w-4" />
               {question.capture}
               {editable && (

@@ -59,6 +59,8 @@ type Config struct {
 	AnswerKey []byte
 	// FilesDir holds uploaded question files.
 	FilesDir string
+	// PcapDir holds the capture files of imported questions.
+	PcapDir string
 	// MaxFileBytes bounds one upload; zero means 100 MiB.
 	MaxFileBytes int64
 	// Images looks up lab images. It is nil when the API runs without
@@ -111,6 +113,10 @@ func (s *Service) Get(ctx context.Context, levelID uint64) (Level, error) {
 		return Level{}, err
 	}
 	for i := range level.Questions {
+		if q := &level.Questions[i]; q.Capture != "" {
+			_, statErr := os.Stat(filepath.Join(s.cfg.PcapDir, filepath.Base(q.Capture)))
+			q.CapturePresent = statErr == nil
+		}
 		for j := range level.Questions[i].Files {
 			f := &level.Questions[i].Files[j]
 			_, statErr := os.Stat(s.filePath(f.StoredName))

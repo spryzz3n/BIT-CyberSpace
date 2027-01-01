@@ -28,6 +28,11 @@ export interface LevelQuestion {
   image: string
   // The capture file an imported question came with, or empty.
   capture: string
+  capturePresent: boolean
+  // Only imported questions have one.
+  difficulty: '' | 'easy' | 'hard'
+  // Over every version of the level.
+  timesDealt: number
   marks: number
   answers: LevelAnswer[]
   files: LevelFile[]
