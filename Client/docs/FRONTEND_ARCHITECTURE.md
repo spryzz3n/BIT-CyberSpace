@@ -22,7 +22,7 @@ src/
   lib/               assessment labels, formatting, optional WebMCP bridge
   mocks/             users for tests
   pages/
-    admin/           monitoring, levels, question bank, students, administrators
+    admin/           monitoring, levels, learning materials, students, administrators
     student/         learning, assessments, test portal, workspace
   routes/            route tree and navigation
   services/          API clients
@@ -46,7 +46,7 @@ The guards are a convenience, not a security boundary: the server checks the ses
 | --- | --- |
 | `services/api.ts` | `apiRequest` sends the cookie and turns failures into `ApiError` with the server's `code` and message |
 | `services/auth.ts` | Current user, sign-in and sign-out |
-| `services/assessments.ts` | Student assessments, and administrator monitoring, question bank and student records |
+| `services/assessments.ts` | Student assessments, and administrator monitoring and student records |
 | `services/levels.ts` | Level builder |
 | `services/users.ts` | Student import and administrator accounts |
 | `services/materials.ts` | The learning library, for students and administrators |

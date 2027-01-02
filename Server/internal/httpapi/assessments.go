@@ -44,7 +44,6 @@ func registerAssessmentRoutes(protected *gin.RouterGroup, handler *assessmentHan
 	admin.POST("/attempts/:attemptID/end", handler.end)
 	admin.POST("/attempts/:attemptID/revoke", handler.revoke)
 	admin.POST("/attempts/:attemptID/questions/:questionID/lab/restart", handler.restartLab)
-	admin.GET("/question-bank", handler.questionBank)
 	admin.GET("/students", handler.students)
 }
 
@@ -270,11 +269,6 @@ func (h *assessmentHandler) restartLab(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusAccepted)
-}
-
-func (h *assessmentHandler) questionBank(c *gin.Context) {
-	bank, err := h.service.QuestionBank(c.Request.Context())
-	h.respond(c, gin.H{"assessments": bank}, err)
 }
 
 func (h *assessmentHandler) students(c *gin.Context) {

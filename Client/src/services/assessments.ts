@@ -4,7 +4,6 @@ import type {
   AdminAttempt,
   AttemptSummary,
   AttemptView,
-  BankAssessment,
   LobbyEntry,
   StudentOverview,
   StudentRecord,
@@ -41,7 +40,6 @@ export const adminApi = {
     apiRequest<AttemptSummary>(`/api/v1/admin/attempts/${attemptId}/revoke`, { method: 'POST', body: { reason } }),
   restartLab: (attemptId: number, questionId: number) =>
     apiRequest<void>(`/api/v1/admin/attempts/${attemptId}/questions/${questionId}/lab/restart`, { method: 'POST' }),
-  questionBank: () => apiRequest<{ assessments: BankAssessment[] }>('/api/v1/admin/question-bank').then((r) => r.assessments),
   students: (search: string) =>
     apiRequest<{ students: StudentRecord[] }>(`/api/v1/admin/students?search=${encodeURIComponent(search)}`).then((r) => r.students),
 }

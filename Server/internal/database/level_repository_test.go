@@ -282,7 +282,7 @@ func TestBuilderFilesAndDeletion(t *testing.T) {
 func TestImportedLevelBecomesEditable(t *testing.T) {
 	flow := newFlowFixture(t)
 	builder, err := levels.NewService(NewLevelRepository(flow.db), NewAssessmentRepository(flow.db), zap.NewNop(),
-		levels.Config{AnswerKey: assessmentKey, FilesDir: t.TempDir()})
+		levels.Config{AnswerKey: assessmentKey, FilesDir: t.TempDir(), PcapDir: flow.pcapDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,6 +336,11 @@ func TestImportedLevelBecomesEditable(t *testing.T) {
 	level, err = builder.Get(ctx, levelID)
 	must(err)
 	first, nmap = level.Questions[0], level.Questions[2]
+	// Seven students took it, over two versions; each got the only Nmap one.
+	if !first.CapturePresent || nmap.CapturePresent || nmap.TimesDealt != 7 ||
+		first.TimesDealt+level.Questions[1].TimesDealt != 7 {
+		t.Fatalf("questions = %+v; want the capture found and 7 dealt of each type", level.Questions)
+	}
 	must(builder.UpdateQuestion(ctx, flow.admin, levelID, nmap.ID, levels.QuestionInput{
 		Prompt: "Scan the new target", Image: "scenario7",
 		Answers: []levels.AnswerInput{{ID: nmap.Answers[0].ID, Prompt: "Flag", Marks: 50}},
@@ -422,9 +427,9 @@ func TestBuilderRefusesImportedLevelAndBadInput(t *testing.T) {
 	if level.Sequence != 2 {
 		t.Fatalf("new level sequence = %d; want 2", level.Sequence)
 	}
-	bank, _ := flow.service.QuestionBank(ctx)
-	if len(bank) != 1 {
-		t.Fatalf("catalogue has %d assessments; want only Level 1 while Level 2 is a draft", len(bank))
+	catalog, _ := NewAssessmentRepository(flow.db).Catalog(ctx)
+	if len(catalog) != 1 {
+		t.Fatalf("catalogue has %d assessments; want only Level 1 while Level 2 is a draft", len(catalog))
 	}
 }
 

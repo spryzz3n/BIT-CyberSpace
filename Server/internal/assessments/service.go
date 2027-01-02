@@ -419,25 +419,6 @@ func (s *Service) restartLab(ctx context.Context, attemptID, questionID uint64) 
 	return err
 }
 
-// QuestionBank lists every published assessment's questions, reporting
-// whether each capture file is present on disk.
-func (s *Service) QuestionBank(ctx context.Context) ([]BankAssessment, error) {
-	bank, err := s.repo.QuestionBank(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range bank {
-		for j := range bank[i].Questions {
-			q := &bank[i].Questions[j]
-			if q.PcapFile != "" {
-				_, statErr := os.Stat(filepath.Join(s.cfg.PcapDir, filepath.Base(q.PcapFile)))
-				q.PcapPresent = statErr == nil
-			}
-		}
-	}
-	return bank, nil
-}
-
 // StudentRecords lists students with their progress.
 func (s *Service) StudentRecords(ctx context.Context, search string) ([]StudentRecord, error) {
 	records, err := s.repo.StudentRecords(ctx, strings.TrimSpace(search), 500)

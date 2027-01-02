@@ -233,27 +233,6 @@ type AdminAttempt struct {
 	Questions []DealtQuestion `json:"questions"`
 }
 
-// BankAssessment is one level's assessment with its question bank.
-type BankAssessment struct {
-	Assessment
-	Questions []BankQuestion `json:"questions"`
-}
-
-// BankQuestion describes a bank question to administrators, without answers.
-type BankQuestion struct {
-	ID          uint64   `json:"id"`
-	Code        string   `json:"code"`
-	Pool        string   `json:"pool"`
-	Difficulty  string   `json:"difficulty"`
-	Prompt      string   `json:"prompt"`
-	Points      float64  `json:"points"`
-	FlagPrompts []string `json:"flagPrompts"`
-	PcapFile    string   `json:"pcapFile,omitempty"`
-	PcapPresent bool     `json:"pcapPresent"`
-	Image       string   `json:"image,omitempty"`
-	TimesDealt  int      `json:"timesDealt"`
-}
-
 // StudentRecord is one row of the administrator's student list.
 type StudentRecord struct {
 	Student
@@ -298,7 +277,6 @@ type Repository interface {
 	DueAttempts(ctx context.Context, now time.Time) ([]uint64, error)
 
 	ListAttempts(ctx context.Context, active bool, limit int) ([]AdminAttempt, error)
-	QuestionBank(ctx context.Context) ([]BankAssessment, error)
 
 	Audit(ctx context.Context, entry AuditEntry) error
 }

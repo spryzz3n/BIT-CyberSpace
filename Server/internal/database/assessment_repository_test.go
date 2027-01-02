@@ -592,23 +592,6 @@ func TestRestartLabAndAdminViews(t *testing.T) {
 		t.Fatal("monitoring list carries question prompts; want summaries only")
 	}
 
-	bank, err := f.service.QuestionBank(ctx)
-	if err != nil || len(bank) != 1 || len(bank[0].Questions) != 3 {
-		t.Fatalf("QuestionBank() = %+v, %v", bank, err)
-	}
-	for _, q := range bank[0].Questions {
-		switch q.Pool {
-		case "wireshark":
-			if !q.PcapPresent {
-				t.Errorf("%s pcap not reported present", q.Code)
-			}
-		case "nmap":
-			if q.Image != "scenario1" {
-				t.Errorf("%s image = %q", q.Code, q.Image)
-			}
-		}
-	}
-
 	if _, err := f.service.End(ctx, f.admin, attemptID); err != nil {
 		t.Fatal(err)
 	}

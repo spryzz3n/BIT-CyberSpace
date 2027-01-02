@@ -157,7 +157,7 @@ func run() error {
 		database.NewLevelRepository(db),
 		assessmentRepository,
 		log,
-		levels.Config{AnswerKey: []byte(cfg.AnswerKey), FilesDir: cfg.FilesDir, Images: labImages},
+		levels.Config{AnswerKey: []byte(cfg.AnswerKey), FilesDir: cfg.FilesDir, PcapDir: cfg.PcapDir, Images: labImages},
 	)
 	if err != nil {
 		return fmt.Errorf("initialize level builder: %w", err)

@@ -107,7 +107,12 @@ func (r *LevelRepository) Get(ctx context.Context, levelID uint64) (levels.Level
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT q.id, q.code, q.prompt, q.pool, COALESCE(q.pcap_file, ''), COALESCE(ltv.yaml_spec, '')
+		`SELECT q.id, q.code, q.prompt, q.pool, COALESCE(q.difficulty, ''), COALESCE(q.pcap_file, ''), COALESCE(ltv.yaml_spec, ''),
+               (SELECT COUNT(*) FROM assessment_versions v
+                JOIN assessment_versions every ON every.assessment_id = v.assessment_id
+                JOIN assessment_questions same ON same.assessment_version_id = every.id AND same.code = q.code
+                JOIN attempt_questions aq ON aq.question_id = same.id
+                WHERE v.id = q.assessment_version_id)
         FROM assessment_questions q
         LEFT JOIN lab_template_versions ltv ON ltv.id = q.lab_template_version_id
         WHERE q.assessment_version_id = ? AND q.parent_question_id IS NULL
@@ -121,7 +126,7 @@ func (r *LevelRepository) Get(ctx context.Context, levelID uint64) (levels.Level
 	for rows.Next() {
 		var q levels.Question
 		var spec string
-		if err := rows.Scan(&q.ID, &q.Code, &q.Prompt, &q.Type, &q.Capture, &spec); err != nil {
+		if err := rows.Scan(&q.ID, &q.Code, &q.Prompt, &q.Type, &q.Difficulty, &q.Capture, &spec, &q.TimesDealt); err != nil {
 			rows.Close()
 			return levels.Level{}, err
 		}
