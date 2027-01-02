@@ -34,7 +34,9 @@ In production, `/api/v1/student/` is reachable only from the lab network. Elsewh
 | --- | --- | --- |
 | `/admin` | Redirect to `/admin/monitoring` | None |
 | `/admin/monitoring` | Test portal, live attempts and results | `GET /admin/lobby`, `POST /admin/lobby/attendance`, `DELETE /admin/lobby/attendance/:studentId`, `POST /admin/lobby/start`, `GET /admin/attempts`, `GET /admin/attempts/:id`, `POST …/end`, `POST …/revoke`, `POST …/questions/:questionId/lab/restart` |
-| `/admin/labs` | Running and finished labs with their output | `GET /admin/labs?search=`, `GET /admin/labs/:id/output` |
+| `/admin/labs` | Running labs with their output | `GET /admin/labs?search=`, `GET /admin/labs/:id/output` |
+| `/admin/logs` | Log analysis: attempts by student | `GET /admin/logs?search=` |
+| `/admin/logs/:attemptId` | One attempt: its activity, and each lab's log on its own | `GET /admin/logs/:id`, `GET /admin/labs/:id/output`, `GET /admin/labs/:id/log` |
 | `/admin/levels` | List and create levels | `GET /admin/levels`, `POST /admin/levels` |
 | `/admin/levels/:levelId` | Edit a draft level, its questions and files; publish, unpublish or delete it | `GET`, `PUT` and `DELETE /admin/levels/:id`, `POST …/publish`, `POST …/unpublish`, the `…/questions`, `…/rules`, `…/capture` and `…/files` routes, `GET /admin/lab-images`, and the `/admin/lab-builds` routes for building images |
 | `/admin/assessments` | Redirect to `/admin/levels`, where the question bank moved | None |

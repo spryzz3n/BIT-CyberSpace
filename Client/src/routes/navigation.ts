@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardCheck, Container, Layers, MonitorCog, UserCog, Users } from 'lucide-react'
+import { BookOpen, ClipboardCheck, Container, Layers, MonitorCog, ScrollText, UserCog, Users } from 'lucide-react'
 import type { Role } from '../types/domain'
 
 export const navigation = {
@@ -9,6 +9,7 @@ export const navigation = {
   admin: [
     { label: 'Assessment Monitoring', to: '/admin/monitoring', icon: MonitorCog },
     { label: 'Labs', to: '/admin/labs', icon: Container },
+    { label: 'Log analysis', to: '/admin/logs', icon: ScrollText },
     { label: 'Levels', to: '/admin/levels', icon: Layers },
     { label: 'Learning Materials', to: '/admin/materials', icon: BookOpen },
     { label: 'Students', to: '/admin/students', icon: Users },

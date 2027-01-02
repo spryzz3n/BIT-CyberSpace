@@ -39,6 +39,8 @@ type Record struct {
 	// HasOutput means there may be output to read: the lab is active, or
 	// what it printed was saved.
 	HasOutput bool `json:"hasOutput"`
+	// LogSaved means the lab has ended and its log can be downloaded.
+	LogSaved bool `json:"logSaved"`
 }
 
 // Active reports whether a lab with this status may have a container.
@@ -81,6 +83,15 @@ type RecordRepository interface {
 	LabRecords(ctx context.Context, search string, limit int) ([]Record, error)
 	// LabStatus returns ErrNotFound for an unknown lab.
 	LabStatus(ctx context.Context, instanceID uint64) (string, error)
+	// AttemptRecords lists attempts newest first. An empty search matches
+	// every student.
+	AttemptRecords(ctx context.Context, search string, limit int) ([]AttemptRecord, error)
+	// AttemptRecord returns ErrNotFound for an unknown attempt.
+	AttemptRecord(ctx context.Context, attemptID uint64) (AttemptRecord, error)
+	// AttemptLabs lists the attempt's labs, oldest first.
+	AttemptLabs(ctx context.Context, attemptID uint64) ([]Record, error)
+	// AttemptActivity lists the attempt's events and submitted answers.
+	AttemptActivity(ctx context.Context, attemptID uint64) ([]Activity, error)
 }
 
 // Monitor shows administrators the labs and what they print.
@@ -101,14 +112,19 @@ func (m *Monitor) List(ctx context.Context, search string) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	return records, m.markOutput(records)
+}
+
+func (m *Monitor) markOutput(records []Record) error {
 	saved, err := m.logs.Saved()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for i, r := range records {
+		records[i].LogSaved = saved[r.ID]
 		records[i].HasOutput = saved[r.ID] || Active(r.Status)
 	}
-	return records, nil
+	return nil
 }
 
 // Output returns what the lab printed: from its container while there is one,

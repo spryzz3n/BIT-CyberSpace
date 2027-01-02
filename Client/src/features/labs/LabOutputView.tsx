@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { SearchInput } from '../../components/ui/SearchInput'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { usePolling } from '../../hooks/usePolling'
 import { labsApi } from '../../services/labs'
@@ -21,7 +22,10 @@ export function LabOutputView({ lab, active, status }: Props) {
   const follow = useRef(true)
 
   // Keeps the newest output in view, unless the reader scrolled up.
-  const text = data?.text
+  const [filter, setFilter] = useState('')
+  const term = filter.trim().toLowerCase()
+  const lines = (data?.text ?? '').split('\n').filter((line) => line && (!term || line.toLowerCase().includes(term)))
+  const text = term ? lines.join('\n') : data?.text
   useLayoutEffect(() => {
     if (follow.current && panel.current) panel.current.scrollTop = panel.current.scrollHeight
   }, [text])
@@ -42,6 +46,12 @@ export function LabOutputView({ lab, active, status }: Props) {
       )}
       {data && error && <p role="alert" className="text-sm text-danger">{error} Showing the last output.</p>}
       {data?.truncated && <p className="text-xs text-muted">This lab printed a lot. Only the most recent output is shown.</p>}
+      {data?.text && (
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput className="min-w-52 flex-1" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Show only lines containing…" />
+          <span role="status" className="text-sm text-secondary">{lines.length} {term ? 'matching ' : ''}lines</span>
+        </div>
+      )}
       <pre
         ref={panel}
         tabIndex={0}
@@ -52,7 +62,7 @@ export function LabOutputView({ lab, active, status }: Props) {
         }}
         className="min-h-64 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-100"
       >
-        {data ? data.text || empty : error || 'Loading the output…'}
+        {data ? text || (term ? 'No line contains this.' : empty) : error || 'Loading the output…'}
       </pre>
     </div>
   )

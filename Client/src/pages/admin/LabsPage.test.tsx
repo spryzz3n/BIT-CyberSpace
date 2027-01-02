@@ -15,32 +15,21 @@ const base = '/api/v1/admin/labs'
 describe('labs page', () => {
   beforeEach(() => setSession('admin'))
 
-  it('shows the output of running and finished labs', async () => {
-    mockApi('GET', base, { labs: [
-      lab(),
-      lab({ id: 8, status: 'stopped', student: 'Ravi', stoppedAt: '2026-12-28T05:00:00Z' }),
-      lab({ id: 7, status: 'failed', student: 'Mira', hasOutput: false, error: 'image not found' }),
-    ] })
-    mockApi('GET', `${base}/9/output`, output())
-    mockApi('GET', `${base}/8/output`, output({ text: 'goodbye\n', live: false, truncated: true }))
+  it('shows the output of running labs only, filtered by line', async () => {
+    mockApi('GET', base, { labs: [lab(), lab({ id: 8, status: 'stopped', student: 'Ravi', stoppedAt: '2026-12-28T05:00:00Z' })] })
+    mockApi('GET', `${base}/9/output`, output({ text: 'listening\nGET /admin\nGET /login\n' }))
     const user = userEvent.setup()
     renderApp('/admin/labs')
+    expect(await screen.findByText('Asha')).toBeInTheDocument()
+    expect(screen.queryByText('Ravi')).not.toBeInTheDocument()
 
-    const running = within(await screen.findByRole('region', { name: 'Running now' }))
-    const finished = within(screen.getByRole('region', { name: 'Finished' }))
-    expect(running.queryByText('Ravi')).not.toBeInTheDocument()
-    expect(finished.getByText('image not found')).toBeInTheDocument()
-    expect(finished.getByText('No saved output')).toBeInTheDocument()
-
-    await user.click(running.getByRole('button', { name: /View output/ }))
-    expect(await screen.findByText('listening')).toBeInTheDocument()
-    expect(screen.getByText(/^Live/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Close drawer' }))
-
-    await user.click(finished.getByRole('button', { name: /Ravi/ }))
-    expect(await screen.findByText('goodbye')).toBeInTheDocument()
-    expect(screen.getByText(/^Saved output/)).toBeInTheDocument()
-    expect(screen.getByText(/Only the most recent output/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /View output/ }))
+    const drawer = within(screen.getByRole('dialog'))
+    expect(await drawer.findByText('3 lines')).toBeInTheDocument()
+    expect(drawer.getByText(/^Live/)).toBeInTheDocument()
+    await user.type(drawer.getByRole('searchbox'), 'get /A')
+    expect(drawer.getByText('1 matching lines')).toBeInTheDocument()
+    expect(drawer.getByText('GET /admin')).toBeInTheDocument()
   })
 
   it('warns when a running lab has stopped working, and explains errors', async () => {

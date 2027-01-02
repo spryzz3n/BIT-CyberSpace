@@ -91,9 +91,10 @@ saved as `lab-<instance id>-<container creation time, UTC>.log.gz`. This does
 not include commands typed in a shell or network traffic. The logs may hold
 flags and student input, so only root and the `cyberspace` group can read them.
 
-Administrators can read the output of running and finished labs on the **Labs**
-page, which shows the most recent part of a long log. To read a whole log, find
-the student's lab number there or in MySQL, then open its file:
+Administrators see running labs on the **Labs** page. The **Log analysis** page
+lists every attempt by student, with its activity and each lab's log on its own;
+a whole log can be downloaded there. To find a log file on the server instead,
+look up the student's lab number there or in MySQL, then open its file:
 
 ```sql
 SELECT li.id AS instance, li.attempt_id, li.status, li.created_at
